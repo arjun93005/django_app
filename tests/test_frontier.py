@@ -50,6 +50,7 @@ def test_concurrent_workers_never_claim_the_same_url():
 
     def worker(name: str) -> None:
         mine: list[int] = []
+        connection.ensure_connection()  # connect first, or the fastest to connect does all the work
         barrier.wait()  # maximise contention
         try:
             while batch := frontier.claim(source, name, limit=7):

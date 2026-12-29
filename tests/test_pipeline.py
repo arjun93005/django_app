@@ -1,6 +1,8 @@
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.utils import timezone
 
 from apps.catalog.models import Category, PricePoint, Product
 from apps.crawler.pipeline import IngestionPipeline
@@ -46,6 +48,9 @@ def test_price_changed_at_moves_only_when_price_changes(source):
     pipeline = IngestionPipeline(source, None)
     pipeline.add([item("A", price="10.00")])
     pipeline.flush()
+    # Backdate the first crawl: two flushes can share one tick of the Windows clock.
+    an_hour_ago = timezone.now() - timedelta(hours=1)
+    Product.objects.update(price_changed_at=an_hour_ago, last_seen_at=an_hour_ago)
     changed_at = Product.objects.get().price_changed_at
 
     pipeline.add([item("A", price="10.00", title="New title")])
