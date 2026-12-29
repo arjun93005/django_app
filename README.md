@@ -119,6 +119,5 @@ apps/exports/      COPY-based CSV exports
 demo_target/       the SPA crawl target (Flask)
 deploy/            uwsgi.ini, nginx.conf, Postgres init SQL
 docker/            multi-stage Dockerfile, entrypoint, uwsgi-protocol health check
-loadtest/          Locust scenarios
 tests/             pytest suite (runs against real PostgreSQL)
 ```

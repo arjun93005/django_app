@@ -11,11 +11,8 @@ so it competes with the server for CPU. Dataset from `seed_demo_data`: 20k produ
 
 ## 1. Load tests (Nginx → uWSGI → Django → PostgreSQL)
 
-```bash
-python manage.py seed_demo_data --products 20000 --days 120
-locust -f loadtest/locustfile.py BrowsingUser     --host http://localhost:8080 --headless -u 50 -t 30s --processes 4
-locust -f loadtest/locustfile.py CacheBustingUser --host http://localhost:8080 --headless -u 50 -t 30s --processes 4
-```
+These were one-off runs with Locust. The script is no longer in the project; it is in the git
+history at `e2deb50:loadtest/locustfile.py`.
 
 Traffic mix: product list by category (6), product detail (4), search incl. a typo (3),
 categories (2), price drops (1). 50 closed-loop clients = 50 requests always in flight.

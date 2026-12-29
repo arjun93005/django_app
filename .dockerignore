@@ -10,4 +10,3 @@ var
 .env
 *.log
 docs/api-captures
-loadtest/results
