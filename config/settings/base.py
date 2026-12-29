@@ -118,8 +118,10 @@ REDIS_URL = env("REDIS_URL", default="")
 if REDIS_URL:
     CACHES = {
         "default": {
-            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "BACKEND": "apps.core.cache_backend.FailOpenRedisCache",
             "LOCATION": REDIS_URL,
+            # A cache that answers slowly is worse than none: give up quickly.
+            "OPTIONS": {"socket_connect_timeout": 0.5, "socket_timeout": 1.0},
             "KEY_PREFIX": "pl",
             "TIMEOUT": 300,
         }

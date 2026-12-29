@@ -3,6 +3,8 @@
 * ``/healthz`` - liveness: is the uWSGI worker able to run Python at all?
   Deliberately does no I/O so a slow database never gets workers restarted.
 * ``/readyz``  - readiness: can this instance actually serve traffic?
+  Only the database is required. Without the cache the site is slower but works,
+  so that is reported as "degraded" with a 200.
 """
 
 from django.core.cache import cache
@@ -32,4 +34,5 @@ def readyz(request):
         checks["cache"] = f"error: {exc.__class__.__name__}"
 
     healthy = all(value == "ok" for value in checks.values())
-    return JsonResponse({"status": "ok" if healthy else "degraded", "checks": checks}, status=200 if healthy else 503)
+    ready = checks["database"] == "ok"
+    return JsonResponse({"status": "ok" if healthy else "degraded", "checks": checks}, status=200 if ready else 503)

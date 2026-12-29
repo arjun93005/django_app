@@ -95,7 +95,7 @@ RUN_SELENIUM_TESTS=1 pytest -m selenium   # 3 more that drive headless Chrome
 | `GET /api/v1/analytics/overview/` · `price-drops/` · `cheapest/` · `categories/{slug}/trend/` | analytical SQL, window functions, materialized view |
 | `POST /api/v1/exports/` → `GET /api/v1/exports/{id}/download/` | async `COPY` export, streamed by Nginx (`X-Accel-Redirect`) |
 | `GET /api/v1/crawler/sources/` · `runs/`, `POST sources/{slug}/crawl/` | crawl status + manual trigger (staff) |
-| `GET /healthz`, `GET /readyz` | liveness (no I/O) / readiness (DB + cache) |
+| `GET /healthz`, `GET /readyz` | liveness (no I/O) / readiness (needs the DB; reports the cache) |
 
 ## Documentation
 
