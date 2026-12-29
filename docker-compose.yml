@@ -9,11 +9,8 @@
 #   docker compose up -d --scale crawler=4    frontier workers share work via SKIP LOCKED
 
 x-app: &app
-  build:
-    context: .
-    dockerfile: docker/Dockerfile
-    target: runtime
   image: pricelens:latest
+  pull_policy: never   # built locally by the `migrate` service below, not on any registry
   restart: unless-stopped
   environment: &app-env
     DJANGO_SETTINGS_MODULE: config.settings.prod
@@ -109,8 +106,15 @@ services:
 
   # One-shot: migrations run once, directly against Postgres (DDL shouldn't go
   # through a transaction pooler), before any web/worker replica starts.
+  # It is also the only service that builds the shared app image: several services
+  # exporting the same tag in parallel fail with "image already exists".
   migrate:
     <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: runtime
+    pull_policy: missing
     restart: "no"
     command: ["python", "manage.py", "migrate", "--noinput"]
     environment:
