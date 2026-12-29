@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PriceLens cockpit</title>
+<style>
+:root{--bg:#10151c;--panel:#18202a;--line:#2b3644;--text:#e4eaf1;--dim:#93a1b3;--ok:#5cc98d;--warn:#f0b455;--bad:#f07a70;--info:#6eb2f2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 2px}.hint{color:var(--dim);font-size:12px;margin:0 0 8px}
+button{background:var(--info);color:#0b1118;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+td button{padding:3px 8px;font-size:12px}a{color:var(--info)}
+#stages{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}#stages span{border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:4px 9px;font-size:12px}
+#stages .on{border-color:var(--warn);color:var(--warn)}#stages .past{border-color:var(--ok);color:var(--ok)}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px 16px 0}
+.tile{background:var(--panel);border-radius:8px;padding:10px 12px}.tile b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.tile span{color:var(--dim);font-size:12px}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px;padding:14px 16px}
+section{background:var(--panel);border-radius:8px;padding:12px;min-width:0}.wide{grid-column:1/-1}
+.scroll{height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--dim);font-weight:500;font-size:12px}td,th{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.log div{padding:3px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}time{color:var(--dim);font-size:12px;margin-right:6px}
+.k{display:inline-block;min-width:58px;font-size:12px}.chrome{color:var(--warn)}.http{color:var(--info)}.sql{color:#c49bf0}.change,.done{color:var(--ok)}.error{color:var(--bad)}.stage{color:var(--text)}
+code,summary{font:12px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{color:var(--dim)}
+.up,.diff{color:var(--warn)}.down,.same{color:var(--ok)}.bad{color:var(--bad)}input{width:82px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
+img{width:100%;border-radius:6px;border:1px solid var(--line)}
+</style></head><body>
+<header><h1>PriceLens cockpit</h1><button id="go">Run crawl</button><span id="msg" role="status"></span>
+<div id="stages"><span data-s="chrome">1 Chrome</span><span data-s="http">2 Fetch</span><span data-s="change">3 Compare and save</span><span data-s="done">4 Finished</span></div></header>
+<div id="tiles"></div>
+<main>
+<section class="wide"><h2>Shop vs database</h2><p class="hint">Shop price now, next to what PostgreSQL last saved. Set your own price, then run a crawl and watch the database catch up.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Product</th><th>Shop now</th><th>Database</th><th>State</th><th>Next automatic change</th><th>Set price ($)</th></tr></thead><tbody id="shop"></tbody></table></div></section>
+<section><h2>Flight log</h2><p class="hint">Every step of the crawl, in order.</p><div id="log" class="scroll log"></div></section>
+<section><h2>Chrome (Selenium)</h2><p class="hint">What Selenium saw. The real window also opens on your desktop.</p><div class="scroll" id="chrome">No crawl yet.</div></section>
+<section><h2>SQL sent to PostgreSQL</h2><p class="hint">What each statement is for. Click one to see the SQL.</p><div id="sql" class="scroll log"></div></section>
+<section><h2>Prices that changed</h2><p class="hint">Old and new, as each page is compared.</p><div class="scroll"><table><tbody id="diffs"></tbody></table></div></section>
+<section><h2>Newest price history rows</h2><p class="hint">Read live from catalog_pricepoint.</p><div class="scroll"><table><tbody id="rows"></tbody></table></div></section>
+<section><h2>PostgreSQL connections</h2><p class="hint">Live from pg_stat_activity, with the last query of each.</p><div class="scroll"><table><tbody id="sess"></tbody></table></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),usd=c=>c==null?"not saved":"$"+(c/100).toFixed(2),clock=t=>new Date(t*1000).toLocaleTimeString();
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const row=cells=>{const r=el("tr");cells.forEach(c=>r.append(c instanceof Node?c:el("td",c)));return r};
+const csrf=()=>document.cookie.match(/csrftoken=([^;]+)/)?.[1]||"";
+const post=(url,body)=>fetch(url,{method:"POST",headers:{"X-CSRFToken":csrf(),"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||j.err||r.status);return j});
+let token="",next=0,shot=null,reached=0;const ORDER=["chrome","http","change","done"];
+function addTop(box,node,max=400){const stay=box.scrollTop;box.prepend(node);if(stay>0)box.scrollTop=stay+node.offsetHeight;while(box.children.length>max)box.lastChild.remove()}
+function event(e){
+  const i=ORDER.indexOf(e.kind);if(i+1>reached)reached=i+1;
+  if(e.kind==="sql"){const d=el("details"),s=el("summary");s.append(el("time",clock(e.t)),el("span",e.message+" ","sql"),`${e.rows} rows, ${e.ms} ms`);d.append(s,el("code",e.detail));const w=el("div");w.append(d);addTop($("sql"),w);return}
+  const d=el("div");d.append(el("time",clock(e.t)),el("span",e.kind,"k "+e.kind),e.message+(e.ms?` (${e.ms} ms)`:""));if(e.detail)d.append(el("details",e.detail));addTop($("log"),d);
+  (e.diffs||[]).forEach(c=>{const td=el("td",`${c.old?"$"+c.old:"new"} → $${c.new}`,+c.new<+c.old?"down":"up");addTop($("diffs"),row([c.title,td]))});
+}
+function render(s){
+  if(s.token!==token){token=s.token;next=0;reached=0;["log","sql","diffs"].forEach(i=>$(i).replaceChildren());shot=null;$("chrome").textContent="Waiting for Chrome."}
+  s.events.forEach(event);next=s.next;
+  document.querySelectorAll("#stages span").forEach((x,i)=>x.className=i+1<reached||reached===4&&i<4?"past":i+1===reached&&s.running?"on":"");
+  if(s.screenshot&&s.screenshot!==shot){shot=s.screenshot;const im=el("img");im.alt="The shop page as Selenium's Chrome saw it";im.src="chrome.png?"+shot;$("chrome").replaceChildren(im)}
+  $("go").disabled=s.running;$("go").textContent=s.running?"Crawling…":"Run crawl";
+  const r=s.run||{},tiles=[["Latest run",r.id?`#${r.id} ${r.status}`:"none"],["Pages fetched",r.pages??0],["Products read",r.items??0],["History rows added",r.changes??0],["Different from shop right now",s.shop.online?`${s.shop.differ} / ${s.shop.total}`:"shop offline"],["History rows in total",s.db.history_rows.toLocaleString()]];
+  $("tiles").replaceChildren(...tiles.map(([k,v])=>{const t=el("div",null,"tile");t.append(el("b",v),el("span",k));return t}));
+  if(!$("shop").contains(document.activeElement))$("shop").replaceChildren(...s.shop.rows.map(p=>{
+    const i=el("input");i.type="number";i.min="0.99";i.step="0.01";i.setAttribute("aria-label","New price for "+p.title);
+    const b=el("button","Set"),td=el("td");b.onclick=()=>{b.blur();if(i.value)post("price/",{sku:p.sku,cents:Math.round(i.value*100)}).then(()=>say(`${p.title} is now $${i.value} in the shop`)).catch(e=>say(e.message))};td.append(i," ",b);
+    if(p.manual){const c=el("button","Auto");c.onclick=()=>{c.blur();post("price/",{sku:p.sku,cents:null}).catch(e=>say(e.message))};td.append(" ",c)}
+    return row([p.title,usd(p.cents),usd(p.db),el("td",p.same?"same as shop":"crawl needed",p.same?"same":"diff"),p.manual?"set by you":p.next_change+"s",td])}));
+  $("rows").replaceChildren(...s.db.latest.map(p=>row(["#"+p.id,p.title,"$"+p.price,clock(p.at)])));
+  $("sess").replaceChildren(...s.db.sessions.map(p=>row([String(p.pid),p.state||"",p.query])));
+}
+const say=t=>$("msg").textContent=t;
+async function loop(){try{const r=await fetch(`state/?token=${token}&after=${next}`);if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());if($("msg").textContent.startsWith("Lost"))say("")}catch(e){say("Lost contact with the server: "+e.message)}setTimeout(loop,1000)}
+$("go").onclick=()=>{$("go").disabled=true;say("");post("start/").catch(e=>say(e.message))};loop();
+</script></body></html>

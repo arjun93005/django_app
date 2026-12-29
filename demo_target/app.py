@@ -122,7 +122,13 @@ def _h32(*parts) -> int:
     return int.from_bytes(hashlib.sha256(":".join(map(str, parts)).encode()).digest()[:4], "big")
 
 
+# Prices set by hand through /ops/price (local cockpit only); they win over the formula.
+PRICE_OVERRIDES: dict[str, int] = {}
+
+
 def live_price_cents(product: dict, now: float) -> int:
+    if product["sku"] in PRICE_OVERRIDES:
+        return PRICE_OVERRIDES[product["sku"]]
     epoch = int((now + product["phase"]) // PRICE_PERIOD)
     h = _h32(product["sku"], epoch)
     factor = 1.0 if h % 3 == 0 else 1 + ((h >> 8) % 31 - 18) / 100  # -18% .. +12%
@@ -343,6 +349,51 @@ def catalog():
             "total": len(CATALOG),
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# Operator endpoints for the local cockpit. Off unless DEMO_OPS=1; the crawler
+# never uses them (it only sees the signed API above).
+# ---------------------------------------------------------------------------
+OPS_ENABLED = os.environ.get("DEMO_OPS") == "1"
+
+
+@app.get("/ops/prices")
+def ops_prices():
+    if not OPS_ENABLED:
+        return _error("E_NOT_FOUND", 404)
+    now = time.time()
+    return jsonify(
+        {
+            "products": [
+                {
+                    "sku": p["sku"],
+                    "title": p["title"],
+                    "cents": live_price_cents(p, now),
+                    "manual": p["sku"] in PRICE_OVERRIDES,
+                    "next_change": int(PRICE_PERIOD - (now + p["phase"]) % PRICE_PERIOD),
+                }
+                for p in CATALOG
+            ]
+        }
+    )
+
+
+@app.post("/ops/price")
+def ops_set_price():
+    if not OPS_ENABLED:
+        return _error("E_NOT_FOUND", 404)
+    body = request.get_json(silent=True) or {}
+    sku, cents = body.get("sku"), body.get("cents")
+    if sku not in {p["sku"] for p in CATALOG}:
+        return _error("E_PARAM", 400)
+    if cents is None:
+        PRICE_OVERRIDES.pop(sku, None)
+    elif isinstance(cents, int) and 0 < cents < 100_000_000:
+        PRICE_OVERRIDES[sku] = cents
+    else:
+        return _error("E_PARAM", 400)
+    return jsonify({"sku": sku, "cents": cents})
 
 
 if __name__ == "__main__":

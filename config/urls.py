@@ -1,3 +1,4 @@
+from django.apps import apps
 from django.contrib import admin
 from django.urls import include, path
 
@@ -12,3 +13,6 @@ urlpatterns = [
     path("api/v1/analytics/", include("apps.analytics.urls")),
     path("api/v1/exports/", include("apps.exports.urls")),
 ]
+
+if apps.is_installed("apps.cockpit"):  # dev settings only
+    urlpatterns.append(path("cockpit/", include("apps.cockpit.urls")))

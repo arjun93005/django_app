@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pricelens",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "manage.py",
+        "runserver",
+        "127.0.0.1:8000"
+      ],
+      "port": 8000,
+      "url": "http://127.0.0.1:8000",
+      "env": {
+        "DATABASE_URL": "postgres://pricelens:pricelens@localhost:5432/pricelens",
+        "DJANGO_SETTINGS_MODULE": "config.settings.dev"
+      }
+    },
+    {
+      "name": "demo-shop",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "demo_target/app.py"
+      ],
+      "port": 5050,
+      "url": "http://127.0.0.1:5050",
+      "env": {
+        "DEMO_PRICE_PERIOD_SECONDS": "120",
+        "DEMO_OPS": "1"
+      }
+    }
+  ]
+}
