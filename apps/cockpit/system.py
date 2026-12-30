@@ -195,13 +195,19 @@ def crawl(slug: str) -> str:
     return f"Put a crawl of {slug} in the Redis queue"
 
 
+def cockpit_user():
+    """The account the cockpit's exports belong to. Without a password nobody can log in as it."""
+    user, _ = get_user_model().objects.get_or_create(username="cockpit")
+    if user.has_usable_password() or not user.is_active:
+        user.set_unusable_password()
+        user.is_active = True
+        user.save()
+    return user
+
+
 def export_csv() -> str:
     _need_queue()
-    user, created = get_user_model().objects.get_or_create(username="cockpit", defaults={"is_active": False})
-    if created:
-        user.set_unusable_password()
-        user.save()
-    export = Export.objects.create(requested_by=user)
+    export = Export.objects.create(requested_by=cockpit_user())
     generate_export.delay(str(export.pk))
     return "Put a CSV export in the Redis queue"
 

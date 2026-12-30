@@ -61,7 +61,7 @@ published on 127.0.0.1, and it reaches Docker through a proxy that allows listin
 start/stop only ([deploy/cockpit](deploy/cockpit)).
 
 Watch Selenium's browser live at http://localhost:7900 (noVNC, password `secret`).
-Scale out with `docker compose up -d --scale web=3 --scale crawler=4`.
+Two copies of Django run by default. Scale out with `docker compose up -d --scale web=3 --scale crawler=4`.
 
 **Local development** (Python 3.12 + PostgreSQL 14+):
 
@@ -79,7 +79,7 @@ python manage.py runserver
 **Tests** (need PostgreSQL; the code relies on Postgres-only features on purpose):
 
 ```bash
-pytest                                    # 79 tests
+pytest                                    # 81 tests
 RUN_SELENIUM_TESTS=1 pytest -m selenium   # 3 more that drive headless Chrome
 ```
 

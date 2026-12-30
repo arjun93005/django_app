@@ -160,6 +160,8 @@ services:
   web:
     <<: *app
     command: ["uwsgi", "--ini", "/app/deploy/uwsgi/uwsgi.ini"]
+    deploy:
+      replicas: 2   # Nginx shares requests between them, and one can stop unnoticed
     environment:
       <<: *app-env
       WEB_PROCESSES: "8"

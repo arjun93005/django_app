@@ -6,7 +6,7 @@ import pytest
 import redis
 from django.test import Client
 
-from apps.cockpit import docker, system
+from apps.cockpit import docker, nginx_jobs, system
 from apps.crawler.models import CrawlRun
 
 from .conftest import make_source
@@ -60,6 +60,45 @@ def test_logs_are_split_cleaned_and_resumed(fake_docker):
 def test_nginx_line_says_who_answered():
     raw = {"method": "GET", "uri": "/api/", "status": 200, "cache": "MISS", "upstream_time": "0.009"}
     assert docker.readable("nginx", json.dumps(raw)) == ("INFO", "GET /api/ -> 200, cache MISS, Django took 9 ms")
+
+
+def test_nginx_line_names_the_copy_and_who_refused():
+    raw = {"method": "GET", "uri": "/x", "status": 200, "cache": "BYPASS"}
+    copies = {"10.0.0.1:8000": "Django copy 1", "10.0.0.2:8000": "Django copy 2"}
+
+    def text(**fields):
+        return docker.readable("nginx", json.dumps({**raw, **fields}), copies)[1]
+
+    assert "Django copy 2 took 4 ms" in text(upstream_addr="10.0.0.2:8000", upstream_time="0.004")
+    retried = text(upstream_addr="10.0.0.1:8000, 10.0.0.2:8000", upstream_time="3.0, 0.004")
+    assert retried.endswith("Django copy 2 took 4 ms (after Django copy 1 did not answer)")
+    assert "refused by Nginx" in text(status=429, cache="", upstream_addr="", upstream_time="")
+    assert "sent by Nginx itself" in text(cache="", upstream_addr="", upstream_time="")
+
+    error = (
+        '2026/12/30 22:13:05 [error] 30#30: *9 limiting requests, excess: 10.8 by zone "search_per_ip", '
+        'client: 172.18.0.8, server: _, request: "GET /s?q=a HTTP/1.1", host: "nginx"'
+    )
+    assert docker.readable("nginx", error) == (
+        "ERROR",
+        'limiting requests, excess: 10.8 by zone "search_per_ip", GET /s?q=a',
+    )
+
+
+def test_failover_turns_the_copy_back_on_even_if_the_visits_fail(client, monkeypatch):
+    copies = [
+        {"service": "web", "name": f"pricelens-web-{n}", "running": True, "ips": [], "public": []} for n in (1, 2)
+    ]
+    switched = []
+    monkeypatch.setattr(docker, "containers", lambda: copies)
+    monkeypatch.setattr(docker, "switch_one", lambda name, on: switched.append((name, on)))
+
+    def fail(self, *args, **kwargs):
+        raise httpx.ConnectError("no route")
+
+    monkeypatch.setattr(nginx_jobs.Demo, "get", fail)
+    assert client.post("/cockpit/do/nginx-failover/").status_code == 503
+    assert switched == [("pricelens-web-2", False), ("pricelens-web-2", True)]
 
 
 def test_switch_only_touches_known_services(fake_docker, client):

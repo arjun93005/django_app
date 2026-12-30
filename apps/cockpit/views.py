@@ -6,7 +6,9 @@ from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from . import docker, system
+from . import docker, nginx_jobs, system
+
+ACTIONS = {**system.ACTIONS, **nginx_jobs.JOBS}
 
 
 @ensure_csrf_cookie
@@ -46,12 +48,15 @@ def state(request):
 
 @require_POST
 def action(request, name):
-    if name not in system.ACTIONS:
+    if name not in ACTIONS:
         raise Http404
     try:
-        return JsonResponse({"message": system.ACTIONS[name]()})
+        done = ACTIONS[name]()
     except system.Unavailable as exc:
         return JsonResponse({"error": str(exc)}, status=503)
+    except httpx.HTTPError as exc:
+        return JsonResponse({"error": f"No answer: {exc}"}, status=503)
+    return JsonResponse(done if isinstance(done, dict) else {"message": done})
 
 
 @require_POST

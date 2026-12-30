@@ -44,7 +44,7 @@ easily, (2) **store** a growing price history without the database exploding, an
 | Crawling | httpx, parsel, pydantic | fast pooled HTTP, CSS/XPath parsing, validation of scraped data |
 | Browser automation | **Selenium 4** (local Chrome / Selenium Grid), Chrome DevTools Protocol | JS challenge solving, network capture for API discovery, DOM fallback |
 | Packaging | Docker multi-stage builds, Docker Compose | reproducible 11-service stack, plus an optional cockpit |
-| Quality | pytest + pytest-django (real PostgreSQL), Ruff, GitHub Actions | 82 tests, lint, full-stack smoke test |
+| Quality | pytest + pytest-django (real PostgreSQL), Ruff, GitHub Actions | 84 tests, lint, full-stack smoke test |
 
 ---
 
@@ -231,6 +231,7 @@ commits in the history.
 | Dozens of stale scheduler ticks ran after a worker outage | beat keeps queueing while nobody consumes | ticks expire before the next one is due |
 | A deploy during a crawl stalled it for 2 hours | killed workers never returned their jobs, which waited for the broker's visibility timeout | soft shutdown: unfinished jobs go straight back in the queue |
 | An interrupted crawl never finished | every crawl slot waited for pages that only housekeeping frees, while housekeeping queued behind them | housekeeping moved to the general worker's queue |
+| Stopping one Django copy failed a visitor's request | Nginx waited 5 s to connect, and a refresh of its copy list in that time cancelled the retry | connect timeout cut to 100 ms, so another copy answers in time (a tiny gap remains) |
 | Statistics refresh cancelled on a large database | it inherited the 15 s limit meant for web requests | its own 5-minute limit, scoped to that transaction |
 | Crawler ~6× slower on Windows | `localhost` resolved to IPv6 first and fell back per connection | use `127.0.0.1` for the local target |
 
@@ -238,7 +239,7 @@ commits in the history.
 
 ## 7. Testing and quality
 
-* **82 tests** with pytest-django against a **real PostgreSQL**, because the code relies
+* **84 tests** with pytest-django against a **real PostgreSQL**, because the code relies
   on Postgres-only features on purpose. Highlights:
   * 4 threads with separate connections claim from the frontier and never get the same URL
   * query-count tests guard against N+1 queries
@@ -306,7 +307,7 @@ commits in the history.
   trigger-maintained full-text search and a concurrently-refreshed materialized view.
   EXPLAIN-driven query rewrites cut the slowest analytics query **3.8×**.
 * Shipped the system as an 11-service Docker Compose stack (PgBouncer, Redis, Celery,
-  Selenium Grid) with CI that runs 82 tests and smoke-tests the full stack.
+  Selenium Grid) with CI that runs 84 tests and smoke-tests the full stack.
 
 ---
 
