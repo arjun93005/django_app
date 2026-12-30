@@ -142,7 +142,8 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# Display and log times only: the database keeps storing and grouping in UTC.
+TIME_ZONE = env("DJANGO_TIME_ZONE", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
@@ -190,12 +191,20 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+# When a worker is stopped, give running tasks this long to finish, then put the
+# rest back in the queue (needs REMAP_SIGTERM=SIGQUIT, see docker-compose.yml).
+# Without it they'd only be retried after the visibility timeout below.
+CELERY_WORKER_SOFT_SHUTDOWN_TIMEOUT = 5.0
 CELERY_TASK_SOFT_TIME_LIMIT = 60 * 50
 CELERY_TASK_TIME_LIMIT = 60 * 55
 # With acks_late the Redis visibility timeout must exceed the longest task,
 # otherwise the broker redelivers a still-running task to another worker.
 CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 60 * 60 * 2}
 CELERY_TASK_ROUTES = {
+    # Not on the crawl queue: crawl workers may all be waiting for pages that
+    # only housekeeping can free, and would keep it waiting forever.
+    "apps.crawler.tasks.dispatch_due_crawls": {"queue": "default"},
+    "apps.crawler.tasks.housekeeping": {"queue": "default"},
     "apps.crawler.tasks.*": {"queue": "crawl"},
     "apps.exports.tasks.*": {"queue": "default"},
     "apps.analytics.tasks.*": {"queue": "default"},
@@ -205,14 +214,19 @@ CELERY_BEAT_SCHEDULE = {
     "dispatch-due-crawls": {
         "task": "apps.crawler.tasks.dispatch_due_crawls",
         "schedule": timedelta(minutes=1),
+        # A tick nobody ran in time is worthless: the next one replaces it, so
+        # they are dropped instead of piling up while the workers are down.
+        "options": {"expires": 55},
     },
     "crawler-housekeeping": {
         "task": "apps.crawler.tasks.housekeeping",
         "schedule": timedelta(minutes=5),
+        "options": {"expires": 290},
     },
     "refresh-daily-category-stats": {
         "task": "apps.analytics.tasks.refresh_daily_category_stats",
         "schedule": crontab(minute=15),
+        "options": {"expires": 3500},
     },
 }
 

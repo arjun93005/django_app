@@ -2,7 +2,7 @@ from django.apps import AppConfig
 
 
 class CockpitConfig(AppConfig):
-    """Local-only observation deck. Installed by config.settings.dev, never in production."""
+    """Operator view of the running stack. Installed by config.settings.cockpit only."""
 
     name = "apps.cockpit"
     label = "cockpit"

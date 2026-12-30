@@ -2,6 +2,7 @@ import threading
 from datetime import timedelta
 
 import pytest
+from celery import current_app
 from django.db import connection, transaction
 from django.utils import timezone
 
@@ -88,3 +89,10 @@ def test_housekeeping_recovers_from_dead_workers(source, settings):
 
     assert result == {"released_urls": 1, "failed_runs": 1}
     assert CrawlRun.objects.get().status == "failed"
+
+
+def test_housekeeping_cannot_be_blocked_by_crawls():
+    route = current_app.amqp.router.route
+    assert route({}, "apps.crawler.tasks.crawl_frontier_worker")["queue"].name == "crawl"
+    assert route({}, "apps.crawler.tasks.housekeeping")["queue"].name == "default"
+    assert route({}, "apps.crawler.tasks.dispatch_due_crawls")["queue"].name == "default"

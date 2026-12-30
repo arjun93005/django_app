@@ -142,6 +142,12 @@ def seconds_until_next_due(source: Source) -> float | None:
     return max(0.0, (row - timezone.now()).total_seconds())
 
 
+def release_worker(worker_id: str) -> int:
+    """Take back what this worker held before it was stopped."""
+    held = FrontierURL.objects.filter(status=FrontierURL.Status.IN_PROGRESS, locked_by=worker_id)
+    return release(list(held.values_list("pk", flat=True)))
+
+
 def release(ids: list[int]) -> int:
     """Hand claimed-but-unprocessed URLs back to the queue (e.g. page budget hit)."""
     return FrontierURL.objects.filter(pk__in=ids, status=FrontierURL.Status.IN_PROGRESS).update(

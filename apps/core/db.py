@@ -35,8 +35,13 @@ def refresh_materialized_view(name: str, *, concurrently: bool = True) -> None:
     CONCURRENTLY keeps the view readable during the refresh (it diffs into the
     existing data and needs a unique index) but is not allowed on a view that
     has never been populated, so fall back to a blocking refresh in that case.
+
+    The default statement_timeout protects web requests; a refresh reads the
+    whole price history and may take longer. SET LOCAL ends with the transaction,
+    so it is safe behind PgBouncer.
     """
-    with connection.cursor() as cursor:
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL statement_timeout = '5min'")
         cursor.execute("SELECT ispopulated FROM pg_matviews WHERE matviewname = %s", [name])
         row = cursor.fetchone()
         if row is None:

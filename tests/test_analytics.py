@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
 
@@ -19,6 +20,9 @@ def test_materialized_view_forward_fills_change_only_history(source, category):
     add_price(product, "80.00", days_ago=1)
 
     assert refresh_daily_category_stats() is True
+    with connection.cursor() as cursor:  # still in the test's transaction, so SET LOCAL is visible
+        cursor.execute("SHOW statement_timeout")
+        assert cursor.fetchone()[0] == "5min"  # not the 15s limit for web requests
 
     rows = {r.day: r for r in DailyCategoryStats.objects.filter(category=category)}
     today = timezone.now().date()

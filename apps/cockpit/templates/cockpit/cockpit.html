@@ -4,68 +4,119 @@
 <style>
 :root{--bg:#10151c;--panel:#18202a;--line:#2b3644;--text:#e4eaf1;--dim:#93a1b3;--ok:#5cc98d;--warn:#f0b455;--bad:#f07a70;--info:#6eb2f2}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}
-header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-h1{font-size:17px;margin:0}h2{font-size:14px;margin:0 0 2px}.hint{color:var(--dim);font-size:12px;margin:0 0 8px}
-button{background:var(--info);color:#0b1118;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer}button:disabled{opacity:.5;cursor:default}
-td button{padding:3px 8px;font-size:12px}a{color:var(--info)}
-#stages{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}#stages span{border:1px solid var(--line);color:var(--dim);border-radius:6px;padding:4px 9px;font-size:12px}
-#stages .on{border-color:var(--warn);color:var(--warn)}#stages .past{border-color:var(--ok);color:var(--ok)}
-#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px 16px 0}
-.tile{background:var(--panel);border-radius:8px;padding:10px 12px}.tile b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.tile span{color:var(--dim);font-size:12px}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px;padding:14px 16px}
-section{background:var(--panel);border-radius:8px;padding:12px;min-width:0}.wide{grid-column:1/-1}
-.scroll{height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0 8px 0 0}h2{font-size:15px;margin:0 0 2px}h3{font-size:14px;margin:0}.hint{color:var(--dim);font-size:12px;margin:0 0 8px}
+button{background:var(--info);color:#0b1118;border:0;border-radius:6px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+button.plain{background:none;color:var(--info);box-shadow:inset 0 0 0 1px var(--info)}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+a{color:var(--info)}main{padding:14px 16px;display:grid;gap:16px}
+.lane{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px}
+@media(min-width:1100px){#visit{grid-template-columns:repeat(5,1fr)}#collect{grid-template-columns:repeat(6,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0;transition:border-color .6s}
+.card.busy{border-color:var(--ok);transition:none}.card.off{border-color:var(--bad)}
+.card header{all:unset;display:flex;justify-content:space-between;gap:8px;align-items:baseline}.state{font-size:12px;color:var(--ok);white-space:nowrap}.off .state{color:var(--bad)}
+.card p{margin:0;color:var(--dim);font-size:12px}.num{font-size:24px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}.num small{display:block;font-size:12px;line-height:1.4;font-weight:400;color:var(--dim)}
+.card .last{font:11px/1.4 ui-monospace,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card footer{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:4px}.card button{padding:5px 10px;font-size:12px}
+section{background:var(--panel);border-radius:8px;padding:12px;min-width:0}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px}
+.scroll{max-height:320px;overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th{text-align:left;color:var(--dim);font-weight:500;font-size:12px}td,th{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-.log div{padding:3px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}time{color:var(--dim);font-size:12px;margin-right:6px}
-.k{display:inline-block;min-width:58px;font-size:12px}.chrome{color:var(--warn)}.http{color:var(--info)}.sql{color:#c49bf0}.change,.done{color:var(--ok)}.error{color:var(--bad)}.stage{color:var(--text)}
-code,summary{font:12px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{color:var(--dim)}
-.up,.diff{color:var(--warn)}.down,.same{color:var(--ok)}.bad{color:var(--bad)}input{width:82px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:3px 6px}
-img{width:100%;border-radius:6px;border:1px solid var(--line)}
+#filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}#filters button{padding:3px 10px;font-size:12px;font-weight:500}
+#log{height:340px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;background:var(--bg);border-radius:6px;padding:6px 10px}
+#log div{overflow-wrap:anywhere;padding-left:172px;text-indent:-172px}#log time{color:var(--dim)}#log b{display:inline-block;width:92px;margin:0 8px;text-indent:0;font-weight:600;color:var(--info)}
+#log .WARNING{color:var(--warn)}#log .ERROR,#log .FATAL{color:var(--bad)}#log .cockpit b{color:var(--ok)}
+.good{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}input{width:84px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font:inherit}
+td button{padding:3px 8px;font-size:12px}iframe{width:100%;aspect-ratio:16/11;border:0;border-radius:6px;background:var(--bg)}
+@media(max-width:600px){#log div{padding-left:0;text-indent:0}}
 </style></head><body>
-<header><h1>PriceLens cockpit</h1><button id="go">Run crawl</button><span id="msg" role="status"></span>
-<div id="stages"><span data-s="chrome">1 Chrome</span><span data-s="http">2 Fetch</span><span data-s="change">3 Compare and save</span><span data-s="done">4 Finished</span></div></header>
-<div id="tiles"></div>
+<header><h1>PriceLens cockpit</h1><button data-do="crawl-shop">Crawl DemoShop</button><button data-do="crawl-books" class="plain">Crawl books.toscrape.com</button><span id="msg" role="status"></span></header>
 <main>
-<section class="wide"><h2>Shop vs database</h2><p class="hint">Shop price now, next to what PostgreSQL last saved. Set your own price, then run a crawl and watch the database catch up.</p>
-<div style="overflow-x:auto"><table><thead><tr><th>Product</th><th>Shop now</th><th>Database</th><th>State</th><th>Next automatic change</th><th>Set price ($)</th></tr></thead><tbody id="shop"></tbody></table></div></section>
-<section><h2>Flight log</h2><p class="hint">Every step of the crawl, in order.</p><div id="log" class="scroll log"></div></section>
-<section><h2>Chrome (Selenium)</h2><p class="hint">What Selenium saw. The real window also opens on your desktop.</p><div class="scroll" id="chrome">No crawl yet.</div></section>
-<section><h2>SQL sent to PostgreSQL</h2><p class="hint">What each statement is for. Click one to see the SQL.</p><div id="sql" class="scroll log"></div></section>
-<section><h2>Prices that changed</h2><p class="hint">Old and new, as each page is compared.</p><div class="scroll"><table><tbody id="diffs"></tbody></table></div></section>
-<section><h2>Newest price history rows</h2><p class="hint">Read live from catalog_pricepoint.</p><div class="scroll"><table><tbody id="rows"></tbody></table></div></section>
-<section><h2>PostgreSQL connections</h2><p class="hint">Live from pg_stat_activity, with the last query of each.</p><div class="scroll"><table><tbody id="sess"></tbody></table></div></section>
+<div><h2>When someone visits the site</h2><p class="hint">Each request goes left to right, and stops at the first tool that has the answer.</p><div class="lane" id="visit"></div></div>
+<div><h2>When prices are collected</h2><p class="hint">A crawl goes left to right: scheduled, queued, picked up by a worker, read from the shop, saved in PostgreSQL.</p><div class="lane" id="collect"></div></div>
+<section><h2>Live logs</h2><p class="hint">What each container prints, newest at the bottom. Nginx writes in batches, up to 5 seconds late.</p><div id="filters"></div><div id="log" tabindex="0" aria-label="Live logs"></div></section>
+<div class="two">
+<section><h2>Crawls</h2><p class="hint" id="books"></p><div class="scroll"><table><thead><tr><th>Run</th><th>Shop</th><th>Started by</th><th>At</th><th>Status</th><th>Pages</th><th>Products</th><th>Changes</th><th>Seconds</th></tr></thead><tbody id="runs"></tbody></table></div></section>
+<section><h2>SQL during the latest crawl</h2><p class="hint" id="sqlhint"></p><div class="scroll"><table><thead><tr><th>What it is for</th><th>Times run</th><th>Rows</th><th>Total ms</th></tr></thead><tbody id="sql"></tbody></table></div></section>
+</div>
+<section><h2>Shop and database</h2><p class="hint" id="shophint"></p><div class="scroll"><table><thead><tr><th>Product</th><th>Shop now</th><th>Database</th><th>State</th><th>Next automatic change</th><th>Set price ($)</th></tr></thead><tbody id="shop"></tbody></table></div></section>
+<div class="two">
+<section><h2>Newest price history rows</h2><p class="hint">Added only when a price or stock level changed.</p><div class="scroll"><table><tbody id="rows"></tbody></table></div></section>
+<section><h2>Chrome</h2><p class="hint">Selenium's screen. A DemoShop crawl opens Chrome for a second or two to get past the shop's JavaScript check.</p><div id="chrome"><button class="plain" id="watch">Show Chrome's screen</button></div></section>
+</div>
 </main>
 <script>
-const $=id=>document.getElementById(id),usd=c=>c==null?"not saved":"$"+(c/100).toFixed(2),clock=t=>new Date(t*1000).toLocaleTimeString();
+const $=id=>document.getElementById(id),usd=c=>c==null?"not saved":"$"+(c/100).toFixed(2),clock=t=>new Date(t*1000).toLocaleTimeString([],{hour12:false}),num=n=>n==null?"–":n.toLocaleString();
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const row=cells=>{const r=el("tr");cells.forEach(c=>r.append(c instanceof Node?c:el("td",c)));return r};
 const csrf=()=>document.cookie.match(/csrftoken=([^;]+)/)?.[1]||"";
-const post=(url,body)=>fetch(url,{method:"POST",headers:{"X-CSRFToken":csrf(),"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.error||j.err||r.status);return j});
-let token="",next=0,shot=null,reached=0;const ORDER=["chrome","http","change","done"];
-function addTop(box,node,max=400){const stay=box.scrollTop;box.prepend(node);if(stay>0)box.scrollTop=stay+node.offsetHeight;while(box.children.length>max)box.lastChild.remove()}
-function event(e){
-  const i=ORDER.indexOf(e.kind);if(i+1>reached)reached=i+1;
-  if(e.kind==="sql"){const d=el("details"),s=el("summary");s.append(el("time",clock(e.t)),el("span",e.message+" ","sql"),`${e.rows} rows, ${e.ms} ms`);d.append(s,el("code",e.detail));const w=el("div");w.append(d);addTop($("sql"),w);return}
-  const d=el("div");d.append(el("time",clock(e.t)),el("span",e.kind,"k "+e.kind),e.message+(e.ms?` (${e.ms} ms)`:""));if(e.detail)d.append(el("details",e.detail));addTop($("log"),d);
-  (e.diffs||[]).forEach(c=>{const td=el("td",`${c.old?"$"+c.old:"new"} → $${c.new}`,+c.new<+c.old?"down":"up");addTop($("diffs"),row([c.title,td]))});
-}
+const post=(url,body)=>fetch(url,{method:"POST",headers:{"X-CSRFToken":csrf(),"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||"The cockpit answered "+r.status);return j});
+const CARDS={visit:[
+ ["nginx","Nginx","Front door. Repeats an answer it gave seconds ago.",[["visit","Visit 10 pages"]]],
+ ["web","Django (uWSGI)","Builds the page when Nginx can't answer.",[],1],
+ ["redis","Redis cache","Keeps finished answers for a few minutes.",[["visit-app","Visit 10, skip Nginx"]],1],
+ ["pgbouncer","PgBouncer","Lets many clients share a few database connections.",[["crowd","Send 300 clients"]],1],
+ ["postgres","PostgreSQL","Holds the products and their price history.",[]]],
+collect:[
+ ["beat","Celery beat","The clock. Every minute it asks: is any shop due?",[],1],
+ ["queue","Redis queue","Holds jobs until a worker is free.",[]],
+ ["crawler","Crawl worker","Takes crawl jobs, four at a time.",[],1],
+ ["selenium","Chrome (Selenium)","Passes the shop's JavaScript check.",[]],
+ ["demo-target","DemoShop","The shop being crawled. Prices move every 10 minutes.",[]],
+ ["worker","General worker","Scheduling checks, cleanup, exports and statistics.",[["export","Export a CSV"]],1]]};
+const SERVICE={queue:"redis"},names=Object.fromEntries(Object.values(CARDS).flat().filter(c=>c[0]!=="queue").map(c=>[c[0],c[0]==="redis"?"Redis":c[1]]));
+let only=null,since={},up={},nginx={hit:0,all:0},ticks=null,sqlRun=null,sqlBase=null,sqlPrev=null;
+for(const lane in CARDS)CARDS[lane].forEach(([id,title,hint,actions,canSwitch])=>{
+  const c=el("div",null,"card"),h=el("header"),f=el("footer");c.id="c-"+id;h.append(el("h3",title),el("span","","state"));
+  c.append(h,el("div","–","num"),el("p",hint),el("p","","last"),f);
+  actions.forEach(([a,label])=>{const b=el("button",label);b.dataset.do=a;f.append(b)});
+  if(canSwitch){const b=el("button","Turn off","plain");b.dataset.switch=id;f.append(b)}
+  $(lane).append(c)});
+const say=(t,bad)=>{$("msg").textContent=t;$("msg").className=bad?"bad":"";};
+function addLog(l){
+  const box=$("log"),stick=box.scrollHeight-box.scrollTop-box.clientHeight<40,d=el("div",null,`${l.level} ${l.service}`);
+  d.append(el("time",clock(+l.at)),el("b",l.service),l.text);d.hidden=!!only&&l.service!==only;box.append(d);
+  while(box.children.length>1500)box.firstChild.remove();if(stick)box.scrollTop=box.scrollHeight}
+const note=(text,bad)=>{say(text,bad);addLog({at:Date.now()/1000,service:"cockpit",level:bad?"ERROR":"INFO",text})};
+["all",...Object.keys(names)].forEach(s=>{const b=el("button",s==="all"?"All":names[s],"plain");b.setAttribute("aria-pressed",s==="all");b.onclick=()=>{only=s==="all"?null:s;
+  document.querySelectorAll("#filters button").forEach(x=>{const on=x===b;x.className=on?"":"plain";x.setAttribute("aria-pressed",on)});
+  [...$("log").children].forEach(d=>d.hidden=!!only&&!d.classList.contains(only));$("log").scrollTop=1e9};if(s==="all")b.className="";$("filters").append(b)});
+document.querySelectorAll("[data-do]").forEach(b=>b.onclick=async()=>{b.disabled=true;if(b.dataset.do==="crowd")note("300 database clients are connecting through PgBouncer");try{note((await post(`do/${b.dataset.do}/`)).message)}catch(e){note(e.message,1)}b.disabled=false});
+document.querySelectorAll("[data-switch]").forEach(b=>b.onclick=async()=>{const s=b.dataset.switch,to=up[s]?"off":"on";b.disabled=true;say(`Switching ${names[s]} ${to}…`);try{await post(`switch/${s}/${to}/`);note(`${names[s]} switched ${to}`)}catch(e){note(e.message,1)}b.disabled=false});
+$("watch").onclick=()=>{const f=el("iframe");f.title="Selenium's Chrome";f.src=`http://${location.hostname}:7900/?autoconnect=1&resize=scale&view_only=1&password=secret`;$("chrome").replaceChildren(f)};
+function big(id,value,unit){const n=$("c-"+id).querySelector(".num");n.replaceChildren(String(value)+" ",el("small",unit))}
 function render(s){
-  if(s.token!==token){token=s.token;next=0;reached=0;["log","sql","diffs"].forEach(i=>$(i).replaceChildren());shot=null;$("chrome").textContent="Waiting for Chrome."}
-  s.events.forEach(event);next=s.next;
-  document.querySelectorAll("#stages span").forEach((x,i)=>x.className=i+1<reached||reached===4&&i<4?"past":i+1===reached&&s.running?"on":"");
-  if(s.screenshot&&s.screenshot!==shot){shot=s.screenshot;const im=el("img");im.alt="The shop page as Selenium's Chrome saw it";im.src="chrome.png?"+shot;$("chrome").replaceChildren(im)}
-  $("go").disabled=s.running;$("go").textContent=s.running?"Crawling…":"Run crawl";
-  const r=s.run||{},tiles=[["Latest run",r.id?`#${r.id} ${r.status}`:"none"],["Pages fetched",r.pages??0],["Products read",r.items??0],["History rows added",r.changes??0],["Different from shop right now",s.shop.online?`${s.shop.differ} / ${s.shop.total}`:"shop offline"],["History rows in total",s.db.history_rows.toLocaleString()]];
-  $("tiles").replaceChildren(...tiles.map(([k,v])=>{const t=el("div",null,"tile");t.append(el("b",v),el("span",k));return t}));
-  if(!$("shop").contains(document.activeElement))$("shop").replaceChildren(...s.shop.rows.map(p=>{
-    const i=el("input");i.type="number";i.min="0.99";i.step="0.01";i.setAttribute("aria-label","New price for "+p.title);
-    const b=el("button","Set"),td=el("td");b.onclick=()=>{b.blur();if(i.value)post("price/",{sku:p.sku,cents:Math.round(i.value*100)}).then(()=>say(`${p.title} is now $${i.value} in the shop`)).catch(e=>say(e.message))};td.append(i," ",b);
-    if(p.manual){const c=el("button","Auto");c.onclick=()=>{c.blur();post("price/",{sku:p.sku,cents:null}).catch(e=>say(e.message))};td.append(" ",c)}
-    return row([p.title,usd(p.cents),usd(p.db),el("td",p.same?"same as shop":"crawl needed",p.same?"same":"diff"),p.manual?"set by you":p.next_change+"s",td])}));
+  since=s.since;const seen=new Set;
+  s.logs.forEach(l=>{addLog(l);seen.add(l.service);const c=$("c-"+l.service);if(c)c.querySelector(".last").textContent=c.querySelector(".last").title=l.text;
+    if(l.service==="nginx"&&l.text.includes("/api/")){nginx.all++;if(/cache (HIT|STALE|UPDATING)/.test(l.text))nginx.hit++}
+    if(l.service==="beat"&&l.text.includes("dispatch-due-crawls"))ticks=+l.at});
+  up={};(s.containers||[]).forEach(c=>up[c.service]=(up[c.service]||0)+c.running);
+  document.querySelectorAll(".card").forEach(c=>{const id=c.id.slice(2),svc=SERVICE[id]||id,n=up[svc];
+    c.classList.toggle("off",s.containers&&!n);c.classList.toggle("busy",seen.has(id));
+    c.querySelector(".state").textContent=!s.containers?"unknown":n>1?n+" running":n?"running":"OFF";
+    const b=c.querySelector("[data-switch]");if(b)b.textContent=n?"Turn off":"Turn on"});
+  const r=s.redis,run=s.runs[0],active=s.runs.filter(x=>x.status==="running");
+  big("nginx",`${nginx.hit} of ${nginx.all}`,"recent API requests answered here");big("web",up.web||0,up.web===1?"copy running":"copies running");
+  big("redis",num(r?.cached),"items in the cache");big("pgbouncer",s.pool?`${s.pool.clients} → ${s.pool.servers}`:"–","clients → real connections"+(s.pool?.waiting?`, ${s.pool.waiting} waiting`:""));
+  big("postgres",num(s.db.products),`products, ${num(s.db.history)} price rows, ${s.db.connections} connections`);
+  big("beat",ticks?Math.max(0,Math.round(Date.now()/1000-ticks))+" s":"–","since the last check");
+  big("queue",r?r.crawl+r.default:"–","jobs waiting");$("c-queue").querySelector(".last").textContent=r?r.names.map(([n,c])=>`${c} × ${n}`).join(", ")||"nothing in line":"queue unavailable";
+  big("crawler",active.length?`${active.map(x=>x.pages).join(" + ")}`:"Idle",active.length?`pages done, run ${active.map(x=>x.id).join(", ")}`:run?`last run ${run.id}: ${run.status}`:"no crawl yet");
+  big("selenium",active.some(x=>x.source==="demo_shop"&&!x.pages)?"Working":"Idle","");
+  big("demo-target",s.shop?s.shop.differ:"–",s.shop?`of ${s.shop.total} prices differ from the database`:"shop offline");
+  const x=s.export;big("worker",x?x.status:"Idle",x?.rows!=null?`last export: ${num(x.rows)} rows, ${num(Math.round(x.bytes/1024))} KB`:x?"export":"no export yet");
+  $("books").textContent=s.links_left?`${num(s.links_left)} links of books.toscrape.com still to visit.`:"One crawl per shop at a time. PostgreSQL refuses a second.";
+  $("runs").replaceChildren(...s.runs.map(x=>row(["#"+x.id,x.source,x.trigger,clock(x.started),el("td",x.status,{succeeded:"good",running:"warn"}[x.status]||"bad"),num(x.pages),num(x.items),num(x.changes),String(x.seconds)])));
+  if(run&&sqlRun!==run.id){sqlBase=sqlRun===null?null:sqlPrev;sqlRun=run.id}
+  sqlPrev=s.db.statements;$("sqlhint").textContent=sqlBase?`Counted by PostgreSQL since run #${sqlRun} began.`:"Start a crawl to see it counted here. Until then: totals since the database started counting.";
+  $("sql").replaceChildren(...s.db.statements.map(([label,...v],i)=>{const d=v.map((n,k)=>Math.max(0,n-(sqlBase?sqlBase[i][k+1]:0)));return row([label,num(d[0]),num(d[1]),num(Math.round(d[2]))])}));
+  $("shophint").textContent=s.shop?`${s.shop.differ} of ${s.shop.total} prices have changed since the last crawl. Set a price, crawl DemoShop, and the database catches up.`:"The shop is not answering.";
+  if(!$("shop").contains(document.activeElement))$("shop").replaceChildren(...(s.shop?.rows||[]).map(p=>{
+    const i=el("input");i.type="number";i.min="0.01";i.step="0.01";i.setAttribute("aria-label","New price for "+p.title);
+    const send=cents=>{document.activeElement.blur();post("price/",{sku:p.sku,cents}).then(j=>note(j.message)).catch(e=>note(e.message,1))};
+    const b=el("button","Set"),td=el("td");b.onclick=()=>{if(i.value)send(Math.round(i.value*100))};i.onkeydown=e=>{if(e.key==="Enter")b.click()};td.append(i," ",b);
+    if(p.manual){const c=el("button","Automatic","plain");c.onclick=()=>send(null);td.append(" ",c)}
+    return row([p.title,usd(p.cents),usd(p.db),el("td",p.same?"same":"crawl needed",p.same?"good":"warn"),p.manual?"set by you":p.next_change+" s",td])}));
   $("rows").replaceChildren(...s.db.latest.map(p=>row(["#"+p.id,p.title,"$"+p.price,clock(p.at)])));
-  $("sess").replaceChildren(...s.db.sessions.map(p=>row([String(p.pid),p.state||"",p.query])));
 }
-const say=t=>$("msg").textContent=t;
-async function loop(){try{const r=await fetch(`state/?token=${token}&after=${next}`);if(!r.ok)throw Error("HTTP "+r.status);render(await r.json());if($("msg").textContent.startsWith("Lost"))say("")}catch(e){say("Lost contact with the server: "+e.message)}setTimeout(loop,1000)}
-$("go").onclick=()=>{$("go").disabled=true;say("");post("start/").catch(e=>say(e.message))};loop();
+async function loop(){try{const r=await fetch("state/?since="+encodeURIComponent(JSON.stringify(since)));if(!r.ok)throw Error("it answered "+r.status);render(await r.json());if($("msg").textContent.startsWith("Lost"))say("")}catch(e){say("Lost contact with the cockpit: "+e.message,1)}setTimeout(loop,1000)}
+loop();
 </script></body></html>

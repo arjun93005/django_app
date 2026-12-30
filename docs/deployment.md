@@ -129,12 +129,28 @@ Operational notes learned while building this:
 * `now()` is frozen at transaction start; the frontier claim compares against
   `clock_timestamp()`. With `now()`, a worker running inside a transaction never saw
   URLs queued after the transaction began and spun forever (caught by a test).
+* Redis runs with `appendonly yes`: it is also the job queue, and without a file on disk
+  every waiting job was lost when it restarted. Fsync is once a second.
 * Redis runs with `maxmemory-policy volatile-lru`: under memory pressure only keys with
   a TTL (cache entries) are evicted, never the Celery queues sharing the instance.
 
+## Before putting it on a server
+
+The defaults are for one machine. On a server:
+
+1. Set `DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD` in `.env` *before the first start*, and
+   `DJANGO_ALLOWED_HOSTS` to the real domain.
+2. Terminate TLS in front of Nginx and set `DJANGO_SECURE_COOKIES` to `"true"`.
+3. Leave out the `demo-target` shop; it only exists to be crawled.
+4. Only Nginx's port is public. Postgres (5433), noVNC (7900), the shop (5050) and the
+   cockpit (8000) are published on 127.0.0.1; reach them through an SSH tunnel.
+5. Back up the `pgdata` volume, and give the application a Postgres role that is not a
+   superuser (the official image makes `POSTGRES_USER` one).
+
 ## Scaling out
 
-* **Web**: `docker compose up -d --scale web=3`; Nginx resolves `web` to all replicas.
+* **Web**: `docker compose up -d --scale web=3`; Nginx resolves `web` to all replicas
+  (`resolve` in the upstream: asked again every 5 s, so scaling needs no Nginx reload).
   Sessions live in Postgres/Redis (`cached_db`), so any replica serves any user.
 * **Crawlers**: `--scale crawler=4`; frontier workers coordinate only through
   `SKIP LOCKED`. Per-host politeness is per worker process, so lower
@@ -145,8 +161,9 @@ Operational notes learned while building this:
 
 ## How this was verified
 
-Docker isn't available on the development machine, so the shipped configs were run
-for real in a sudo-free Linux environment: PostgreSQL 16 and Nginx 1.24 unpacked from
+The full compose stack runs on the development machine (Docker in WSL) and in the `stack`
+job in CI. Before Docker was available there, the shipped configs were first run in a
+sudo-free Linux environment: PostgreSQL 16 and Nginx 1.24 unpacked from
 Ubuntu packages, uWSGI 2.0.30, with **only paths and ports rewritten** in
 `uwsgi.ini`/`nginx.conf`. Checked: `nginx -t`, uwsgi-protocol health probe, micro-cache
 MISS → HIT, BYPASS when authenticated, gzip, immutable static headers, trigram search,

@@ -1,24 +1,39 @@
 # Full PriceLens stack.
 #
+#   cp .env.docker.example .env                      secrets and options (optional locally)
 #   docker compose up --build -d
 #   open http://localhost:8080/api/v1/products/      (through Nginx -> uWSGI)
 #   open http://localhost:7900  (password: secret)   watch Selenium's Chrome live (noVNC)
+#   docker compose --profile cockpit up -d           adds http://localhost:8000/cockpit/
 #
 # Scale-out examples:
 #   docker compose up -d --scale web=3        Nginx round-robins over 3 uWSGI replicas
 #   docker compose up -d --scale crawler=4    frontier workers share work via SKIP LOCKED
 
+name: pricelens
+
+# Time zone for logs and displayed times. The database still stores UTC.
+x-time-zone: &tz Asia/Kolkata
+
+# Keep at most 30 MB of logs per container instead of filling the disk.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 x-app: &app
   image: pricelens:latest
   pull_policy: never   # built locally by the `migrate` service below, not on any registry
   restart: unless-stopped
+  logging: *logging
   environment: &app-env
     DJANGO_SETTINGS_MODULE: config.settings.prod
+    DJANGO_TIME_ZONE: *tz
+    TZ: *tz
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-please-this-is-only-for-local-compose}
-    DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,nginx,web
-    DJANGO_SECURE_COOKIES: "false"      # plain HTTP locally; terminate TLS in front for real deployments
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1},nginx,web
+    DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-false}      # plain HTTP locally; terminate TLS in front for real deployments
     # Application traffic goes through PgBouncer (transaction pooling).
-    DATABASE_URL: postgres://pricelens:pricelens@pgbouncer:6432/pricelens
+    DATABASE_URL: postgres://pricelens:${POSTGRES_PASSWORD:-pricelens}@pgbouncer:6432/pricelens
     USE_PGBOUNCER: "true"
     REDIS_URL: redis://redis:6379/0
     CELERY_BROKER_URL: redis://redis:6379/1
@@ -40,10 +55,14 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
+      TZ: *tz
       POSTGRES_DB: pricelens
       POSTGRES_USER: pricelens
-      POSTGRES_PASSWORD: pricelens
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pricelens}
+    ports:
+      - "127.0.0.1:5433:5432"     # this machine only: pgAdmin, psql
     # Sized for a ~2GB container; see docs/deployment.md for the reasoning.
     command: >
       postgres
@@ -60,6 +79,7 @@ services:
         -c checkpoint_completion_target=0.9
         -c log_min_duration_statement=250
         -c log_lock_waits=on
+        -c log_timezone=Asia/Kolkata
         -c track_io_timing=on
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -73,11 +93,14 @@ services:
   pgbouncer:
     image: edoburu/pgbouncer:latest
     restart: unless-stopped
+    logging: *logging
     environment:
+      TZ: IST-5:30   # this image has no time zone database, so spell out the offset
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_USER: pricelens
-      DB_PASSWORD: pricelens
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-pricelens}
+      STATS_USERS: pricelens      # may read SHOW POOLS, nothing else
       DB_NAME: pricelens
       AUTH_TYPE: scram-sha-256
       # Transaction pooling: a server connection is held only for the duration
@@ -95,9 +118,16 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
+    environment:
+      TZ: *tz
     # volatile-lru: under memory pressure evict only keys with a TTL (cache
     # entries) - never Celery's queues, which share this instance.
-    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --save ""
+    # The append-only file keeps waiting jobs across a restart or a crash (at
+    # most the last second is lost).
+    command: redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --save "" --appendonly yes
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -119,7 +149,7 @@ services:
     command: ["python", "manage.py", "migrate", "--noinput"]
     environment:
       <<: *app-env
-      DATABASE_URL: postgres://pricelens:pricelens@postgres:5432/pricelens
+      DATABASE_URL: postgres://pricelens:${POSTGRES_PASSWORD:-pricelens}@postgres:5432/pricelens
       USE_PGBOUNCER: "false"
     depends_on:
       postgres:
@@ -147,6 +177,9 @@ services:
       target: nginx
     image: pricelens-nginx:latest
     restart: unless-stopped
+    logging: *logging
+    environment:
+      TZ: *tz
     ports:
       - "8080:80"
     volumes:
@@ -168,6 +201,11 @@ services:
     <<: *app
     command: ["celery", "-A", "config", "worker", "-Q", "crawl", "-c", "4", "-n", "crawler@%h",
               "--max-tasks-per-child", "50", "-l", "info"]
+    stop_grace_period: 30s
+    environment:
+      <<: *app-env
+      REMAP_SIGTERM: SIGQUIT       # on stop, hand unfinished jobs back to the queue
+      SELENIUM_HEADLESS: "false"   # a real window, so noVNC has something to show
     depends_on:
       <<: *app-depends
       selenium:
@@ -178,6 +216,10 @@ services:
   worker:
     <<: *app
     command: ["celery", "-A", "config", "worker", "-Q", "default", "-c", "2", "-n", "default@%h", "-l", "info"]
+    stop_grace_period: 30s
+    environment:
+      <<: *app-env
+      REMAP_SIGTERM: SIGQUIT
     healthcheck:
       disable: true
 
@@ -190,23 +232,69 @@ services:
   selenium:
     image: selenium/standalone-chrome:latest
     restart: unless-stopped
+    logging: *logging
     shm_size: 2gb                # Chrome crashes with Docker's default 64MB /dev/shm
     environment:
+      TZ: *tz
       SE_NODE_MAX_SESSIONS: "2"
       SE_NODE_OVERRIDE_MAX_SESSIONS: "true"
       SE_NODE_SESSION_TIMEOUT: "120"   # reap sessions of crashed clients
     ports:
-      - "7900:7900"               # noVNC: watch the browser
+      - "127.0.0.1:7900:7900"     # noVNC: watch the browser
 
   demo-target:
     build: ./demo_target
     restart: unless-stopped
+    logging: *logging
     environment:
+      TZ: *tz
       DEMO_PRICE_PERIOD_SECONDS: "600"   # prices move every 10 minutes
       DEMO_CHAOS_RATE: "0.03"            # 3% random 503s to exercise retries
+      DEMO_OPS: "1"                      # lets the cockpit read and set prices
     ports:
-      - "5050:5050"
+      - "127.0.0.1:5050:5050"
+
+  # --- Cockpit: optional, for the operator's own machine -----------------------
+  # It has no login, so it is only published on 127.0.0.1 (use an SSH tunnel to
+  # reach it on a server) and only starts with `--profile cockpit`.
+  cockpit:
+    <<: *app
+    profiles: [cockpit]
+    command: ["uwsgi", "--http-socket", "0.0.0.0:8000", "--module", "config.wsgi:application", "--master",
+              "--processes", "1", "--threads", "16", "--lazy-apps", "--need-app", "--die-on-term",
+              "--buffer-size", "32768", "--disable-logging"]
+    environment:
+      <<: *app-env
+      DJANGO_SETTINGS_MODULE: config.settings.cockpit
+      # Straight to Postgres, so it keeps working while PgBouncer is switched off.
+      DATABASE_URL: postgres://pricelens:${POSTGRES_PASSWORD:-pricelens}@postgres:5432/pricelens
+      USE_PGBOUNCER: "false"
+      PGBOUNCER_URL: postgres://pricelens:${POSTGRES_PASSWORD:-pricelens}@pgbouncer:6432/pricelens
+      DOCKER_API_URL: http://docker-proxy:2375
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [default, control]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/healthz', timeout=2)"]
+
+  # The Docker socket is root on the host. The cockpit never gets it: this proxy
+  # only lets through "list", "logs", and "start/stop" of the stack's own services.
+  docker-proxy:
+    image: nginx:1.27-alpine
+    profiles: [cockpit]
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - ./deploy/cockpit/docker-proxy.conf:/etc/nginx/nginx.conf:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [control]
+
+networks:
+  default:
+  control:
+    internal: true
 
 volumes:
   pgdata:
+  redisdata:
   exports:

@@ -48,6 +48,18 @@ docker compose exec web python manage.py crawl books_toscrape --max-pages 100
 curl "http://localhost:8080/api/v1/products/?category=headphones"
 ```
 
+Celery beat then crawls each shop on its own schedule (DemoShop hourly, the books site
+every 12 hours). Before putting it on a server, set `DJANGO_SECRET_KEY` and
+`POSTGRES_PASSWORD` in `.env` (see [.env.docker.example](.env.docker.example)).
+
+**Cockpit** (optional, for the operator's machine): `docker compose --profile cockpit up -d`,
+then open http://localhost:8000/cockpit/. It shows the running stack, not a copy of it:
+every tool's live state, the containers' real logs, waiting jobs, crawls and the SQL they
+cause. Its buttons queue real crawls and exports, send traffic through Nginx or PgBouncer,
+and switch services off and on to see how the rest copes. It has no login, so it is only
+published on 127.0.0.1, and it reaches Docker through a proxy that allows listing, logs and
+start/stop only ([deploy/cockpit](deploy/cockpit)).
+
 Watch Selenium's browser live at http://localhost:7900 (noVNC, password `secret`).
 Scale out with `docker compose up -d --scale web=3 --scale crawler=4`.
 
@@ -67,7 +79,7 @@ python manage.py runserver
 **Tests** (need PostgreSQL; the code relies on Postgres-only features on purpose):
 
 ```bash
-pytest                                    # 65 tests
+pytest                                    # 79 tests
 RUN_SELENIUM_TESTS=1 pytest -m selenium   # 3 more that drive headless Chrome
 ```
 
@@ -116,8 +128,9 @@ apps/crawler/      frontier, HTTP client, pipeline, Selenium + CDP discovery, so
 apps/catalog/      products, price history, search, REST API, seed/EXPLAIN tooling
 apps/analytics/    materialized view + analytical queries
 apps/exports/      COPY-based CSV exports
+apps/cockpit/      operator page on the running stack (cockpit profile only)
 demo_target/       the SPA crawl target (Flask)
-deploy/            uwsgi.ini, nginx.conf, Postgres init SQL
+deploy/            uwsgi.ini, nginx.conf, Postgres init SQL, the cockpit's Docker proxy
 docker/            multi-stage Dockerfile, entrypoint, uwsgi-protocol health check
 tests/             pytest suite (runs against real PostgreSQL)
 ```

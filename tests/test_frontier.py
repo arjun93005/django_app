@@ -1,5 +1,6 @@
 import threading
 from datetime import timedelta
+from unittest.mock import Mock, patch
 
 import pytest
 from django.db import connection
@@ -7,7 +8,9 @@ from django.utils import timezone
 
 from apps.crawler import frontier
 from apps.crawler.frontier import Link
-from apps.crawler.models import FrontierURL
+from apps.crawler.models import CrawlRun, FrontierURL
+from apps.crawler.runner import FrontierWorker
+from apps.crawler.sources.base import PageResult
 
 from .conftest import make_source
 
@@ -94,6 +97,39 @@ def test_stale_claims_are_released(source):
 
     assert frontier.release_stale(timedelta(minutes=5)) == 1
     assert FrontierURL.objects.get().status == "pending"
+
+
+@pytest.mark.django_db
+def test_returning_worker_takes_back_only_its_own_pages(source):
+    frontier.enqueue(source, [Link("https://shop.test/a"), Link("https://shop.test/b")])
+    frontier.claim(source, "task:1", 1)
+    frontier.claim(source, "task:2", 1)
+
+    assert frontier.release_worker("task:1") == 1
+    assert sorted(FrontierURL.objects.values_list("status", "locked_by")) == [
+        ("in_progress", "task:2"),
+        ("pending", ""),
+    ]
+
+
+@pytest.mark.django_db
+def test_page_is_not_done_until_its_products_are_saved(source):
+    frontier.enqueue(source, [Link("https://shop.test/x")])
+
+    class Broken:
+        def add(self, items):
+            return None
+
+        def flush(self):
+            raise RuntimeError("killed while saving")
+
+    worker = FrontierWorker(CrawlRun.objects.create(source=source), http=Mock(), pipeline=Broken(), worker_id="w")
+    worker.http.stats.snapshot_and_reset.return_value = ({}, 0)
+    page = PageResult(status_code=200, etag='"abc"')
+    with patch.object(worker.impl, "process", return_value=page), pytest.raises(RuntimeError):
+        worker.run_until_exhausted()
+    row = FrontierURL.objects.get()
+    assert (row.status, row.etag) == ("in_progress", "")
 
 
 @pytest.mark.django_db

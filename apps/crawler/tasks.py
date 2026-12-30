@@ -31,7 +31,6 @@ from .runner import (
     flush_pipeline,
     run_stream,
     start_run,
-    worker_identity,
 )
 from .sources.base import FrontierSource, get_source_class
 
@@ -73,10 +72,14 @@ def start_crawl(source_id: int, trigger: str = "manual", workers: int | None = N
 @shared_task(bind=True)
 def crawl_frontier_worker(self, run_id: int, index: int) -> int:
     run = CrawlRun.objects.select_related("source").get(pk=run_id)
+    # A task that goes back in the queue (its worker was stopped) keeps its id,
+    # so it can pick up the pages it was holding instead of waiting for housekeeping.
+    worker_id = f"task:{self.request.id}"
+    frontier.release_worker(worker_id)
     pipeline = IngestionPipeline(run.source, run, flush_every=settings.CRAWLER["FLUSH_EVERY"])
     try:
         with build_http_client(run.source) as http:
-            worker = FrontierWorker(run, http=http, pipeline=pipeline, worker_id=worker_identity(self.request.id))
+            worker = FrontierWorker(run, http=http, pipeline=pipeline, worker_id=worker_id)
             worker.run_until_exhausted()
         flush_pipeline(pipeline, run_id)
     except Exception as exc:

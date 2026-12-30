@@ -1,6 +1,7 @@
 from django.apps import apps
 from django.contrib import admin
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 from apps.core.views import healthz, readyz
 
@@ -14,5 +15,5 @@ urlpatterns = [
     path("api/v1/exports/", include("apps.exports.urls")),
 ]
 
-if apps.is_installed("apps.cockpit"):  # dev settings only
-    urlpatterns.append(path("cockpit/", include("apps.cockpit.urls")))
+if apps.is_installed("apps.cockpit"):  # config.settings.cockpit only
+    urlpatterns += [path("cockpit/", include("apps.cockpit.urls")), path("", RedirectView.as_view(url="/cockpit/"))]

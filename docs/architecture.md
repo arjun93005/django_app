@@ -10,8 +10,9 @@
 | **PgBouncer** | Transaction-pooling proxy: many client connections (uWSGI threads × replicas, Celery) share a few Postgres backends. |
 | **PostgreSQL** | System of record *and* the crawl work queue (frontier), full-text search, analytics. |
 | **Redis** | Django cache (two-tier response cache, DRF throttles) and Celery broker/results. |
-| **Celery** | `beat` dispatches due crawls; `crawler` workers run crawl tasks (queue `crawl`); `worker` runs exports / MV refreshes (queue `default`). |
+| **Celery** | `beat` ticks; `crawler` workers run crawl tasks (queue `crawl`); `worker` runs scheduling, housekeeping, exports and MV refreshes (queue `default`). |
 | **Selenium Grid** | Headless Chrome for the few steps that genuinely need a JavaScript engine. |
+| **cockpit** | Optional operator page (`--profile cockpit`): live state, logs and switches for all of the above. Reaches Docker only through `docker-proxy`. |
 | **demo-target** | The SPA crawl target used to demonstrate API reverse engineering. |
 
 ## Data model
@@ -103,6 +104,11 @@ stats socket; Postgres runs `pg_stat_statements` and logs statements over 250 ms
 
 | Failure | Handling |
 |---|---|
+| Redis restarts | waiting jobs are read back from its append-only file; the API keeps serving from PostgreSQL meanwhile |
+| A worker is stopped mid-task (deploy) | 5 s to finish, then the task goes back in the queue and the next worker carries on |
+| All crawl slots busy | scheduling and housekeeping run on the general worker, so a crawl can't block its own cleanup |
+| Workers down for a while | scheduler ticks expire after a minute, so only real work is waiting when they return |
+| A web replica stops or changes address | Nginx re-resolves `web` every 5 s |
 | Transient network error / 5xx / 429 | retried with full-jitter exponential backoff; `Retry-After` honoured; 429 halves the host's rate (AIMD) |
 | robots.txt unreachable (5xx) | treated as "disallow all" (RFC 9309) |
 | Page parse error | counted as invalid item / non-retryable URL failure; the run continues |

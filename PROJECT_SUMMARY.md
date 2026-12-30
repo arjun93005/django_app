@@ -43,8 +43,8 @@ easily, (2) **store** a growing price history without the database exploding, an
 | Background jobs | Celery (beat + workers, chords) | scheduled and fan-out crawls, exports, MV refreshes |
 | Crawling | httpx, parsel, pydantic | fast pooled HTTP, CSS/XPath parsing, validation of scraped data |
 | Browser automation | **Selenium 4** (local Chrome / Selenium Grid), Chrome DevTools Protocol | JS challenge solving, network capture for API discovery, DOM fallback |
-| Packaging | Docker multi-stage builds, Docker Compose | reproducible 11-service stack |
-| Quality | pytest + pytest-django (real PostgreSQL), Ruff, GitHub Actions | 68 tests, lint, full-stack smoke test |
+| Packaging | Docker multi-stage builds, Docker Compose | reproducible 11-service stack, plus an optional cockpit |
+| Quality | pytest + pytest-django (real PostgreSQL), Ruff, GitHub Actions | 82 tests, lint, full-stack smoke test |
 
 ---
 
@@ -67,6 +67,9 @@ client ──► Nginx ──uwsgi protocol──► uWSGI workers ──► Dja
   parse pages, and write in batches with set-based SQL.
 * **Scheduling**: Celery beat dispatches due crawls; frontier crawls fan out to N
   workers with a Celery chord, then a finalizer invalidates caches and refreshes analytics.
+* **Operating it**: an optional [cockpit](apps/cockpit) shows the running stack live (tool
+  states, container logs, queue, crawls, SQL) and can queue work or switch services off to
+  show how the rest copes. It gets Docker access only through an allow-list proxy.
 
 ---
 
@@ -224,13 +227,18 @@ commits in the history.
 | Workers restarted every ~35 s under load | `max-requests = 5000` + lazy-apps re-import | `max-requests = 50000` |
 | Every app container failed to start in CI | repo created on Windows, so `entrypoint.sh` was committed without the exec bit (100644) | `git update-index --chmod=+x` + `chmod` in the Dockerfile |
 | Celery workers crashed in the production image only | kombu imports `packaging` but declares it only in its `redis` extra; tests passed because pytest installs it | depend on `celery[redis]`; caught by the CI full-stack job |
+| Waiting jobs vanished when Redis restarted | Redis kept the Celery queue in memory only | append-only file on a volume; CI restarts Redis with a job waiting |
+| Dozens of stale scheduler ticks ran after a worker outage | beat keeps queueing while nobody consumes | ticks expire before the next one is due |
+| A deploy during a crawl stalled it for 2 hours | killed workers never returned their jobs, which waited for the broker's visibility timeout | soft shutdown: unfinished jobs go straight back in the queue |
+| An interrupted crawl never finished | every crawl slot waited for pages that only housekeeping frees, while housekeeping queued behind them | housekeeping moved to the general worker's queue |
+| Statistics refresh cancelled on a large database | it inherited the 15 s limit meant for web requests | its own 5-minute limit, scoped to that transaction |
 | Crawler ~6× slower on Windows | `localhost` resolved to IPv6 first and fell back per connection | use `127.0.0.1` for the local target |
 
 ---
 
 ## 7. Testing and quality
 
-* **68 tests** with pytest-django against a **real PostgreSQL**, because the code relies
+* **82 tests** with pytest-django against a **real PostgreSQL**, because the code relies
   on Postgres-only features on purpose. Highlights:
   * 4 threads with separate connections claim from the frontier and never get the same URL
   * query-count tests guard against N+1 queries
@@ -243,7 +251,8 @@ commits in the history.
   * the full test suite, including the Chrome tests
   * a **full-stack job** that builds the Docker images, runs `nginx -t` on the shipped
     config, boots Nginx → uWSGI → PgBouncer → PostgreSQL with Redis, Celery and Selenium
-    Grid, and crawls through both the CLI and the Celery queue
+    Grid, crawls through both the CLI and the Celery queue, restarts Redis with a job
+    waiting, and checks the cockpit and the limits of its Docker proxy
 * The deployment configs were verified for real: `nginx.conf` and `uwsgi.ini` were run
   with only paths and ports changed, plus one-off load tests.
 
@@ -297,7 +306,7 @@ commits in the history.
   trigger-maintained full-text search and a concurrently-refreshed materialized view.
   EXPLAIN-driven query rewrites cut the slowest analytics query **3.8×**.
 * Shipped the system as an 11-service Docker Compose stack (PgBouncer, Redis, Celery,
-  Selenium Grid) with CI that runs 68 tests and smoke-tests the full stack.
+  Selenium Grid) with CI that runs 82 tests and smoke-tests the full stack.
 
 ---
 
@@ -318,4 +327,5 @@ commits in the history.
 | Analytical SQL | [apps/analytics/services.py](apps/analytics/services.py) |
 | COPY exports | [apps/exports/services.py](apps/exports/services.py) |
 | Compose stack | [docker-compose.yml](docker-compose.yml) |
+| Cockpit and its Docker proxy | [apps/cockpit](apps/cockpit), [deploy/cockpit](deploy/cockpit) |
 | Query plans / load tests | [docs/query-plans.md](docs/query-plans.md), [docs/performance.md](docs/performance.md) |

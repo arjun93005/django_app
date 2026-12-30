@@ -65,8 +65,7 @@ jobs:
 
       - name: Start stack
         run: |
-          docker compose up -d postgres pgbouncer redis migrate web nginx demo-target selenium crawler worker \
-            2>&1 | tee /tmp/compose-up.log
+          docker compose --profile cockpit up -d 2>&1 | tee /tmp/compose-up.log
           for i in $(seq 1 60); do
             curl -fsS http://localhost:8080/readyz && break
             sleep 3
@@ -108,6 +107,46 @@ jobs:
           done
           exit 1
 
+      - name: Queued jobs survive a Redis restart
+        run: |
+          docker compose stop crawler beat
+          docker compose exec -T web python manage.py shell -c "
+          from apps.crawler.models import Source
+          from apps.crawler.tasks import start_crawl
+          start_crawl.delay(Source.objects.get(slug='demo_shop').pk, trigger='survivor')"
+          sleep 2
+          docker compose restart redis
+          for i in $(seq 1 20); do docker compose exec -T redis redis-cli ping | grep -q PONG && break; sleep 1; done
+          [ "$(docker compose exec -T redis redis-cli -n 1 llen crawl | tr -d '\r')" -ge 1 ]
+          docker compose start crawler beat
+
+      - name: A stopped worker hands its unfinished crawl back
+        run: |
+          docker compose exec -T web python manage.py shell -c "
+          from apps.crawler.models import Source
+          from apps.crawler.tasks import start_crawl
+          start_crawl.delay(Source.objects.get(slug='books_toscrape').pk, trigger='ci')"
+          sleep 12
+          docker compose stop beat crawler
+          redis() { docker compose exec -T redis redis-cli -n 1 "$@" | tr -d '\r'; }
+          echo "waiting: $(redis llen crawl), lost: $(redis hlen unacked)"
+          [ "$(redis hlen unacked)" = 0 ]
+          docker compose start crawler beat
+
+      - name: Cockpit sees and controls the stack, and its proxy allows nothing else
+        run: |
+          base=http://localhost:8000/cockpit
+          curl -fsS -c /tmp/jar -o /dev/null "$base/"
+          post() { curl -fsS -b /tmp/jar -H "X-CSRFToken: $(awk '/csrftoken/ {print $7}' /tmp/jar)" -X POST "$base/$1"; }
+          curl -fsS "$base/state/" | jq -e '(.logs | length > 0) and (.redis != null) and (.pool != null) and (.shop.total == 600)'
+          post switch/beat/off/
+          curl -fsS "$base/state/" | jq -e '.containers[] | select(.service == "beat") | .running == false'
+          post switch/beat/on/
+          proxy() { docker compose exec -T cockpit python -c "import httpx, sys; print(httpx.request(*sys.argv[1:]).status_code)" "$@"; }
+          [ "$(proxy GET http://docker-proxy:2375/containers/pricelens-web-1/json)" = 403 ]
+          [ "$(proxy POST http://docker-proxy:2375/containers/create)" = 403 ]
+          [ "$(proxy POST http://docker-proxy:2375/containers/pricelens-postgres-1/stop)" = 403 ]
+
       - name: Report container state and logs on failure
         if: failure()
         run: |
@@ -119,10 +158,10 @@ jobs:
           }
           if [ -f /tmp/compose-up.log ]; then annotate "docker compose up" "$(cat /tmp/compose-up.log)"; fi
           annotate "docker compose ps -a" "$(docker compose ps -a 2>&1)"
-          for svc in migrate web nginx pgbouncer postgres redis crawler worker; do
+          for svc in migrate web nginx pgbouncer postgres redis crawler cockpit; do
             annotate "logs: $svc" "$(docker compose logs --no-color --tail=40 "$svc" 2>&1)"
           done
 
       - name: Tear down
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile cockpit down -v

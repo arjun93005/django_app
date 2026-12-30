@@ -205,6 +205,7 @@ class FrontierWorker:
         self.claim_batch = claim_batch or settings.CRAWLER["CLAIM_BATCH"]
         self.counters = RunCounters()
         self._sleep = sleep
+        self._parsed: list[tuple] = []  # pages whose products are not saved yet
 
     def run_until_exhausted(self) -> None:
         try:
@@ -216,12 +217,28 @@ class FrontierWorker:
                     continue
                 for index, entry in enumerate(batch):
                     if not self.budget.take():
+                        self._save()
                         frontier.release([e.id for e in batch[index:]])
                         return
                     self._process(entry)
+                self._save()
+                logger.info("crawl run %s: %s pages done by %s", self.run.pk, len(batch), self.worker_id)
                 self.counters.push(self.run.pk, self.http)
         finally:
             self.counters.push(self.run.pk, self.http)
+
+    def _save(self) -> None:
+        """Save the products first, then tick off their pages.
+
+        The other way round, a worker killed in between would lose products
+        for good: the next crawl gets "304 Not Modified" and skips the page.
+        """
+        self.counters.add_flush(self.pipeline.flush())
+        for entry, result in self._parsed:
+            frontier.complete(
+                entry, status_code=result.status_code, etag=result.etag, last_modified=result.last_modified
+            )
+        self._parsed.clear()
 
     def _wait_for_more_work(self) -> bool:
         """No claimable rows right now. Decide whether to wait or stop."""
@@ -267,7 +284,7 @@ class FrontierWorker:
             frontier.enqueue(self.source, result.links, depth=entry.depth + 1)
         if result.items:
             c.add_flush(self.pipeline.add(result.items))
-        frontier.complete(entry, status_code=result.status_code, etag=result.etag, last_modified=result.last_modified)
+        self._parsed.append((entry, result))
 
 
 def flush_pipeline(pipeline: IngestionPipeline, run_id: int) -> None:
@@ -284,14 +301,22 @@ def run_stream(run: CrawlRun, *, http: CrawlerHttpClient, checkpoint: dict | Non
     assert isinstance(impl, StreamSource)
     pipeline = IngestionPipeline(run.source, run)
     counters = RunCounters()
-    for batch in impl.stream(run, http, checkpoint or {}):
+    for page, batch in enumerate(impl.stream(run, http, checkpoint or {}), start=1):
         counters.pages_fetched += 1
         counters.items_scraped += len(batch.items)
         counters.items_invalid += batch.invalid_items
         pipeline.add(batch.items)
         # Flush before persisting the checkpoint: a resumed run may replay a
         # page (upserts are idempotent) but can never skip one.
-        counters.add_flush(pipeline.flush())
+        flushed = pipeline.flush()
+        counters.add_flush(flushed)
         CrawlRun.objects.filter(pk=run.pk).update(checkpoint=batch.checkpoint)
+        logger.info(
+            "crawl run %s page %s: %s products, %s changes saved",
+            run.pk,
+            page,
+            len(batch.items),
+            flushed.price_changes if flushed else 0,
+        )
         counters.push(run.pk, http)
     counters.push(run.pk, http)

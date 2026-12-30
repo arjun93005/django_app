@@ -58,7 +58,7 @@ class CategoryTrendView(APIView):
     @cached_api_response(namespace="analytics", timeout=900, edge_max_age=60)
     def get(self, request, slug: str):
         days = _int_param(request, "days", 30, 180)
-        since = timezone.localdate() - timedelta(days=days)
+        since = timezone.now().date() - timedelta(days=days)  # the view groups by UTC day
         rows = (
             DailyCategoryStats.objects.filter(category__slug=slug, day__gte=since)
             .order_by("day")
