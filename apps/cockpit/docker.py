@@ -16,7 +16,7 @@ import httpx
 from django.conf import settings
 
 SWITCHABLE = {"web", "worker", "crawler", "beat", "redis", "pgbouncer"}
-SILENT = {"cockpit", "docker-proxy", "migrate"}  # not part of the system being watched
+SILENT = {"cockpit", "docker-proxy", "migrate", "caddy"}  # not part of the system being watched
 MAX_LINES = 300
 EVERYONE = "0.0.0.0"  # noqa: S104 - compared with, not listened on
 

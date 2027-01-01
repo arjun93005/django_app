@@ -1,0 +1,61 @@
+# What changes on a server. Used together with docker-compose.yml: .env.prod.example
+# sets COMPOSE_FILE, so a plain `docker compose up -d --build` reads both.
+#
+# * Caddy is the only way in (ports 80 and 443) and adds HTTPS. Nginx is no longer published.
+# * Nothing starts with a missing secret: every ":?" below stops `docker compose`.
+
+x-prod-env: &prod-env
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env}
+  DJANGO_ALLOWED_HOSTS: ${DOMAIN:?set DOMAIN in .env},nginx,web
+  DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+  DJANGO_SECURE_COOKIES: "true"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    environment:
+      TZ: Asia/Kolkata
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data   # the certificates; losing them means asking for new ones
+    depends_on:
+      nginx:
+        condition: service_healthy
+
+  nginx:
+    ports: !reset []
+    volumes:
+      - ./deploy/nginx/behind-caddy.conf:/etc/nginx/conf.d/client.conf:ro
+
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+  migrate: {environment: *prod-env}
+  web: {environment: *prod-env}
+  crawler: {environment: *prod-env}
+  worker: {environment: *prod-env}
+  beat: {environment: *prod-env}
+
+  watch:
+    environment:
+      <<: *prod-env
+      DOMAIN: ${DOMAIN}
+      WATCH_TLS_HOST: caddy
+
+  cockpit:
+    environment:
+      <<: *prod-env
+      COCKPIT_PASSWORD: ${COCKPIT_PASSWORD:?set COCKPIT_PASSWORD in .env}
+
+volumes:
+  caddy_data:

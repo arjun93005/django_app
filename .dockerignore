@@ -7,6 +7,7 @@ venv
 .pytest_cache
 .ruff_cache
 var
+backups
 .env
 *.log
 docs/api-captures

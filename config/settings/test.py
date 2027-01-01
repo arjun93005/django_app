@@ -2,9 +2,11 @@ import tempfile
 from pathlib import Path
 
 from .base import *  # noqa: F403
-from .base import INSTALLED_APPS, REST_FRAMEWORK
+from .base import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK
 
 INSTALLED_APPS = [*INSTALLED_APPS, "apps.cockpit"]
+MIDDLEWARE = ["apps.cockpit.middleware.CockpitPasswordMiddleware", *MIDDLEWARE]
+COCKPIT_PASSWORD = ""
 DOCKER_API_URL = "http://docker.invalid"
 PGBOUNCER_URL = ""
 

@@ -147,6 +147,29 @@ jobs:
           [ "$(proxy POST http://docker-proxy:2375/containers/create)" = 403 ]
           [ "$(proxy POST http://docker-proxy:2375/containers/pricelens-postgres-1/stop)" = 403 ]
 
+      - name: A backup is made and passes its restore test, and the watcher finds no problem
+        run: |
+          docker compose exec -T backup sh /backup.sh now
+          docker compose exec -T watch python manage.py watch --once
+
+      - name: Server setup, with HTTPS and no default passwords
+        run: |
+          export COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+          if docker compose config -q; then echo "started without secrets"; exit 1; fi
+          docker compose -f docker-compose.yml --profile cockpit down -v
+          # "localhost" makes Caddy sign its own certificate, hence curl -k
+          export DOMAIN=localhost DJANGO_SECRET_KEY=ci-secret POSTGRES_PASSWORD=cipassword COCKPIT_PASSWORD=cicockpit
+          docker compose --profile cockpit up -d caddy cockpit
+          for i in $(seq 1 30); do curl -fsSk -o /dev/null https://localhost/readyz && break; sleep 2; done
+          code() { curl -sk -o /dev/null -w '%{http_code}' "$@"; }
+          [ "$(code https://localhost/api/v1/products/)" = 200 ]
+          [ "$(code http://localhost/)" = 308 ]
+          [ "$(code https://localhost/cockpit/)" = 404 ]
+          [ "$(code https://localhost/nginx_status)" = 404 ]
+          [ "$(code http://localhost:8000/cockpit/)" = 401 ]
+          [ "$(code -u me:cicockpit http://localhost:8000/cockpit/)" = 200 ]
+          if curl -s -m 3 http://localhost:8080/healthz; then echo "Nginx is still public"; exit 1; fi
+
       - name: Report container state and logs on failure
         if: failure()
         run: |
@@ -158,10 +181,10 @@ jobs:
           }
           if [ -f /tmp/compose-up.log ]; then annotate "docker compose up" "$(cat /tmp/compose-up.log)"; fi
           annotate "docker compose ps -a" "$(docker compose ps -a 2>&1)"
-          for svc in migrate web nginx pgbouncer postgres redis crawler cockpit; do
+          for svc in migrate web nginx pgbouncer postgres redis crawler cockpit backup; do
             annotate "logs: $svc" "$(docker compose logs --no-color --tail=40 "$svc" 2>&1)"
           done
 
       - name: Tear down
         if: always()
-        run: docker compose --profile cockpit down -v
+        run: docker compose --profile cockpit down -v --remove-orphans

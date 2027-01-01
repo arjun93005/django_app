@@ -166,6 +166,9 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.UserRateThrottle",
         "rest_framework.throttling.ScopedRateThrottle",
     ],
+    # Count by the address Nginx vouches for (REMOTE_ADDR). By default DRF believes the
+    # visitor's own X-Forwarded-For header, so a made-up one escapes the limit.
+    "NUM_PROXIES": 0,
     "DEFAULT_THROTTLE_RATES": {
         "anon": env("THROTTLE_ANON", default="300/min"),
         "user": env("THROTTLE_USER", default="1200/min"),
@@ -258,6 +261,28 @@ CRAWLER = {
 EXPORTS_ROOT = env.path("EXPORTS_ROOT", default=BASE_DIR / "var" / "exports")
 EXPORTS_USE_X_ACCEL = env.bool("EXPORTS_USE_X_ACCEL", default=False)
 EXPORTS_X_ACCEL_PREFIX = "/protected-exports/"
+
+# --------------------------------------------------------------------------
+# Alerts (sent by `manage.py watch`, see apps/core/alerts.py)
+# --------------------------------------------------------------------------
+EMAIL_CONFIG = env.email("EMAIL_URL", default="consolemail://")
+vars().update(EMAIL_CONFIG)
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = SERVER_EMAIL = env("ALERT_EMAIL_FROM", default="pricelens@localhost")
+
+ALERTS = {
+    # Where to send them. All optional: without any, alerts only reach the log.
+    "WEBHOOK_URL": env("ALERT_WEBHOOK_URL", default=""),  # Slack or Discord incoming webhook
+    "EMAIL_TO": env.list("ALERT_EMAIL_TO", default=[]),
+    # Called after every round, so an outside service can notice when the whole server is gone.
+    "HEARTBEAT_URL": env("ALERT_HEARTBEAT_URL", default=""),
+    # What to look at
+    "NAME": env("DOMAIN", default="") or "PriceLens",
+    "SITE_URL": env("WATCH_SITE_URL", default="http://nginx"),
+    "TLS_HOST": env("WATCH_TLS_HOST", default=""),  # where to reach DOMAIN's certificate
+    "BACKUP_DIR": Path(env("BACKUP_DIR", default=str(BASE_DIR / "backups"))),
+    "BACKUP_MAX_AGE": timedelta(hours=env.int("BACKUP_EVERY_HOURS", default=24) + 2),
+}
 
 # --------------------------------------------------------------------------
 # Observability

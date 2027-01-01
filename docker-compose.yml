@@ -6,6 +6,8 @@
 #   open http://localhost:7900  (password: secret)   watch Selenium's Chrome live (noVNC)
 #   docker compose --profile cockpit up -d           adds http://localhost:8000/cockpit/
 #
+# On a server, add docker-compose.prod.yml: HTTPS and no default passwords (docs/deployment.md).
+#
 # Scale-out examples:
 #   docker compose up -d --scale web=3        Nginx round-robins over 3 uWSGI replicas
 #   docker compose up -d --scale crawler=4    frontier workers share work via SKIP LOCKED
@@ -31,7 +33,7 @@ x-app: &app
     TZ: *tz
     DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-please-this-is-only-for-local-compose}
     DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1},nginx,web
-    DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-false}      # plain HTTP locally; terminate TLS in front for real deployments
+    DJANGO_SECURE_COOKIES: ${DJANGO_SECURE_COOKIES:-false}      # plain HTTP locally; docker-compose.prod.yml adds HTTPS
     # Application traffic goes through PgBouncer (transaction pooling).
     DATABASE_URL: postgres://pricelens:${POSTGRES_PASSWORD:-pricelens}@pgbouncer:6432/pricelens
     USE_PGBOUNCER: "true"
@@ -192,7 +194,8 @@ services:
       web:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      # By a name Django always accepts: on a server, 127.0.0.1 is not an allowed host.
+      test: ["CMD", "wget", "-qO-", "--header", "Host: nginx", "http://127.0.0.1/healthz"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -231,6 +234,49 @@ services:
     healthcheck:
       disable: true
 
+  # Looks at everything from the outside and sends the alerts (apps/core/alerts.py).
+  # Not a Celery task on purpose: it has to work when Celery is what broke.
+  watch:
+    <<: *app
+    command: ["python", "manage.py", "watch"]
+    environment:
+      <<: *app-env
+      BACKUP_DIR: /backups
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      ALERT_EMAIL_FROM: ${ALERT_EMAIL_FROM:-pricelens@localhost}
+      EMAIL_URL: ${EMAIL_URL:-consolemail://}
+      ALERT_HEARTBEAT_URL: ${ALERT_HEARTBEAT_URL:-}
+    volumes:
+      - ./backups:/backups:ro
+    healthcheck:
+      disable: true
+
+  # A daily dump in ./backups, each one proven by restoring it (deploy/backup/backup.sh).
+  backup:
+    image: postgres:16-alpine   # the same version as the database
+    restart: unless-stopped
+    logging: *logging
+    entrypoint: ["sh", "/backup.sh"]
+    command: ["loop"]
+    environment:
+      TZ: *tz
+      PGHOST: postgres
+      PGUSER: pricelens
+      PGDATABASE: pricelens
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pricelens}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+      - ./deploy/backup/backup.sh:/backup.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:   # on a new server there are no tables to back up before this
+        condition: service_completed_successfully
+
   selenium:
     image: selenium/standalone-chrome:latest
     restart: unless-stopped
@@ -257,8 +303,9 @@ services:
       - "127.0.0.1:5050:5050"
 
   # --- Cockpit: optional, for the operator's own machine -----------------------
-  # It has no login, so it is only published on 127.0.0.1 (use an SSH tunnel to
-  # reach it on a server) and only starts with `--profile cockpit`.
+  # It can switch parts of the app off, so it must never face the internet: it is only
+  # published on 127.0.0.1 (use an SSH tunnel to reach it on a server), only starts with
+  # `--profile cockpit`, and asks for COCKPIT_PASSWORD when that is set.
   cockpit:
     <<: *app
     profiles: [cockpit]
@@ -273,6 +320,7 @@ services:
       USE_PGBOUNCER: "false"
       PGBOUNCER_URL: postgres://pricelens:${POSTGRES_PASSWORD:-pricelens}@pgbouncer:6432/pricelens
       DOCKER_API_URL: http://docker-proxy:2375
+      COCKPIT_PASSWORD: ${COCKPIT_PASSWORD:-}
     ports:
       - "127.0.0.1:8000:8000"
     networks: [default, control]

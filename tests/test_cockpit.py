@@ -1,5 +1,9 @@
+import base64
 import json
+import os
 import struct
+import subprocess
+import sys
 
 import httpx
 import pytest
@@ -139,3 +143,26 @@ def test_state_survives_everything_being_off(client, monkeypatch):
     monkeypatch.setattr(system, "comparison", lambda: None)
     state = client.get("/cockpit/state/").json()
     assert state["containers"] is None and state["redis"] is None and state["runs"][0]["status"] == "running"
+
+
+def test_password_guards_every_page_when_it_is_set(client, settings):
+    settings.COCKPIT_PASSWORD = "open sesame"
+
+    def status(path, password=None):
+        token = base64.b64encode(f"me:{password}".encode()).decode()
+        return client.get(path, headers={"Authorization": f"Basic {token}"} if password else {}).status_code
+
+    assert client.get("/cockpit/")["WWW-Authenticate"].startswith("Basic ")
+    assert client.post("/cockpit/switch/beat/off/").status_code == 401
+    for path in ("/cockpit/", "/cockpit/state/", "/admin/login/", "/"):
+        assert status(path) == status(path, "wrong") == 401
+    assert client.get("/cockpit/", headers={"Authorization": "Basic not-base64!"}).status_code == 401
+    assert status("/cockpit/", "open sesame") == 200
+    assert status("/healthz") == 200  # Docker's health check has no password
+
+
+def test_the_public_site_has_no_cockpit():
+    code = "import django; django.setup(); from django.urls import resolve; resolve('/cockpit/')"
+    env = {**os.environ, "DJANGO_SETTINGS_MODULE": "config.settings.prod", "DJANGO_SECRET_KEY": "x"}
+    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)  # noqa: S603
+    assert "Resolver404" in result.stderr

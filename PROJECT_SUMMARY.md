@@ -43,7 +43,7 @@ easily, (2) **store** a growing price history without the database exploding, an
 | Background jobs | Celery (beat + workers, chords) | scheduled and fan-out crawls, exports, MV refreshes |
 | Crawling | httpx, parsel, pydantic | fast pooled HTTP, CSS/XPath parsing, validation of scraped data |
 | Browser automation | **Selenium 4** (local Chrome / Selenium Grid), Chrome DevTools Protocol | JS challenge solving, network capture for API discovery, DOM fallback |
-| Packaging | Docker multi-stage builds, Docker Compose | reproducible 11-service stack, plus an optional cockpit |
+| Packaging | Docker multi-stage builds, Docker Compose | reproducible 13-service stack, plus an optional cockpit |
 | Quality | pytest + pytest-django (real PostgreSQL), Ruff, GitHub Actions | 84 tests, lint, full-stack smoke test |
 
 ---
@@ -328,5 +328,6 @@ commits in the history.
 | Analytical SQL | [apps/analytics/services.py](apps/analytics/services.py) |
 | COPY exports | [apps/exports/services.py](apps/exports/services.py) |
 | Compose stack | [docker-compose.yml](docker-compose.yml) |
+| HTTPS, backups, alerts | [docker-compose.prod.yml](docker-compose.prod.yml), [backup.sh](deploy/backup/backup.sh), [alerts.py](apps/core/alerts.py) |
 | Cockpit and its Docker proxy | [apps/cockpit](apps/cockpit), [deploy/cockpit](deploy/cockpit) |
 | Query plans / load tests | [docs/query-plans.md](docs/query-plans.md), [docs/performance.md](docs/performance.md) |

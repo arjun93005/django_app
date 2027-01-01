@@ -22,6 +22,10 @@ celerybeat-schedule*
 *.log
 screenshots/
 
+# Database backups
+backups/*
+!backups/.gitkeep
+
 # Editors / OS
 .idea/
 .vscode/

@@ -134,18 +134,88 @@ Operational notes learned while building this:
 * Redis runs with `maxmemory-policy volatile-lru`: under memory pressure only keys with
   a TTL (cache entries) are evicted, never the Celery queues sharing the instance.
 
-## Before putting it on a server
+## Putting it on a server
 
-The defaults are for one machine. On a server:
+[docker-compose.prod.yml](../docker-compose.prod.yml) changes what has to be different on a
+server. `.env` switches it on, so every command below is a plain `docker compose`.
 
-1. Set `DJANGO_SECRET_KEY` and `POSTGRES_PASSWORD` in `.env` *before the first start*, and
-   `DJANGO_ALLOWED_HOSTS` to the real domain.
-2. Terminate TLS in front of Nginx and set `DJANGO_SECURE_COOKIES` to `"true"`.
-3. Leave out the `demo-target` shop; it only exists to be crawled.
-4. Only Nginx's port is public. Postgres (5433), noVNC (7900), the shop (5050) and the
-   cockpit (8000) are published on 127.0.0.1; reach them through an SSH tunnel.
-5. Back up the `pgdata` volume, and give the application a Postgres role that is not a
-   superuser (the official image makes `POSTGRES_USER` one).
+1. Point the domain's DNS record at the server, and open ports 80 and 443 (and 22 for
+   yourself) in its firewall. Nothing else.
+2. `cp .env.prod.example .env && chmod 600 .env`, then fill in the domain, the three secrets
+   and where alerts should go. Without a secret, `docker compose` refuses to start.
+3. `docker compose up -d --build`
+4. `docker compose exec watch python manage.py watch --test` must reach you, and
+   `docker compose exec watch python manage.py watch --once` must say "Everything works".
+
+Still up to you: copies of the backups on another machine, a monitor outside the server
+(`ALERT_HEARTBEAT_URL`), leaving out the `demo-target` shop (then also disable its source in
+the admin), and a Postgres role for the application that is not a superuser (the official
+image makes `POSTGRES_USER` one).
+
+### HTTPS ([Caddyfile](../deploy/caddy/Caddyfile))
+
+Caddy is the only public door. It gets the certificate from Let's Encrypt, renews it, and
+redirects http to https. Nginx publishes no port and works as before behind it, with
+[behind-caddy.conf](../deploy/nginx/behind-caddy.conf) telling it the visitor's real address;
+otherwise all visitors would share one rate limit. Don't set `DOMAIN=localhost` on your own
+computer: browsers would then insist on https for the cockpit as well.
+
+### The cockpit stays private
+
+It can switch off parts of the app. Four things keep it in: it only starts with
+`COMPOSE_PROFILES=cockpit`, it is published on 127.0.0.1 only, it asks for `COCKPIT_PASSWORD`,
+and the public site doesn't contain it at all (`/cockpit/` is a 404). To open it, run this on
+your own computer and go to http://localhost:8000/cockpit/ (any user name):
+
+```bash
+ssh -N -L 8000:127.0.0.1:8000 -L 7900:127.0.0.1:7900 you@your-server
+```
+
+### Backups ([backup.sh](../deploy/backup/backup.sh))
+
+Once a day, `backup` writes a dump to `backups/`, and keeps the last 14. Each one is first
+restored into a scratch database; only then does it get its final name. That needs free disk
+space for a second copy of the database.
+
+```bash
+docker compose exec backup sh /backup.sh list
+docker compose exec backup sh /backup.sh now
+```
+
+**A backup on the same disk doesn't survive losing the server.** Fetch copies from another
+machine regularly, for example `rsync -a you@your-server:pricelens/backups/ pricelens-backups/`.
+They contain everything, including password hashes, so store them somewhere private.
+
+To go back to a backup, stop what uses the database first:
+
+```bash
+docker compose stop web worker crawler beat watch pgbouncer cockpit
+docker compose exec backup sh /backup.sh restore pricelens-20270101-221844.dump
+docker compose up -d
+```
+
+The backup is loaded next to the current database and swapped in at the end, so a damaged
+file changes nothing. The previous database is kept as `pricelens_before_<time>`; once you
+are happy, remove it with
+`docker compose exec postgres dropdb -U pricelens pricelens_before_<time>`.
+
+### Alerts ([alerts.py](../apps/core/alerts.py))
+
+`watch` checks once a minute, and is not a Celery task, because it has to work when Celery is
+what broke. It reports to a Slack or Discord webhook, by email, or both:
+
+| Checked | Reported when |
+|---|---|
+| Website, through Nginx and Django to the database | no answer, or an error |
+| Redis and both workers | one doesn't answer, or more than 200 jobs wait |
+| Crawls | the last one failed, or a scheduled one is 15 minutes late (beat is down) |
+| Backups and disk | the newest backup is over 26 hours old, or the disk is 90 % full |
+| HTTPS | the certificate is invalid or ends within 7 days |
+
+A problem must be seen three times in a row, so a restart is not an alarm. Then there is one
+message, a reminder every 24 hours, and one when it is over. If the whole server dies, `watch`
+dies with it: `ALERT_HEARTBEAT_URL` is called every minute, so a service such as
+healthchecks.io can raise the alarm when the calls stop.
 
 ## Scaling out
 

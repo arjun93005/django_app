@@ -1,0 +1,13 @@
+# The public door on a server: HTTPS, then Nginx (see docker-compose.prod.yml).
+#
+# Caddy gets the certificate for $DOMAIN from Let's Encrypt, renews it, and sends
+# http:// visitors to https://. The domain must point to this server, and ports 80
+# and 443 must be open. It replaces any X-Forwarded-For a visitor sends with the
+# visitor's real address, which Nginx needs for its limits.
+
+{$DOMAIN} {
+	# Browsers that have been here once never try plain http:// again for 30 days.
+	header Strict-Transport-Security "max-age=2592000"
+	respond /nginx_status 404   # for the server itself only
+	reverse_proxy nginx:80
+}
